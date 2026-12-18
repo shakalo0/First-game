@@ -1,13 +1,57 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { RustCodeModal } from './components/RustCodeModal';
+import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { StatusModals } from './components/StatusModals';
 import { TitleOverlay } from './components/TitleOverlay';
-import { soundEngine } from './game/audio';
 import { GameEngine3D } from './game/engine3d';
-import { INITIAL_GOLD, MAX_WAVES, WEAPON_SPECS } from './game/rules';
-import type { GameState, HudSnapshot, RunSummary, ShopItemId, WeaponId } from './game/types';
+import { DEFAULT_SETTINGS, INITIAL_GOLD, MAX_WAVES, WEAPON_SPECS } from './game/rules';
+import type {
+  GameSettings,
+  GameState,
+  HudSnapshot,
+  RunSummary,
+  SavedRunState,
+  ShopItemId,
+  WeaponId,
+} from './game/types';
+
+const SETTINGS_STORAGE_KEY = 'iron_bastion_fps_settings_v1';
+
+function loadSettings(): GameSettings {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      sensitivity:
+        typeof parsed.sensitivity === 'number'
+          ? Math.max(0.4, Math.min(2.2, parsed.sensitivity))
+          : DEFAULT_SETTINGS.sensitivity,
+      fov:
+        typeof parsed.fov === 'number'
+          ? Math.max(60, Math.min(90, Math.round(parsed.fov)))
+          : DEFAULT_SETTINGS.fov,
+      volume:
+        typeof parsed.volume === 'number'
+          ? Math.max(0, Math.min(1, parsed.volume))
+          : DEFAULT_SETTINGS.volume,
+      muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_SETTINGS.muted,
+      crosshairColor: parsed.crosshairColor ?? DEFAULT_SETTINGS.crosshairColor,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+function saveSettings(settings: GameSettings): void {
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const INITIAL_HUD: HudSnapshot = {
   state: 'title',
@@ -39,6 +83,10 @@ const INITIAL_HUD: HudSnapshot = {
   score: 0,
   bestScore: 0,
   wave: 1,
+  nextWave: 2,
+  wavePhase: 'combat',
+  prepTimer: 0,
+  earlyStartBonus: 0,
   maxWaves: MAX_WAVES,
   kills: 0,
   monstersRemaining: 0,
@@ -55,12 +103,19 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>('title');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
-  const [muted, setMuted] = useState(false);
+  const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
+  const [savedRun, setSavedRun] = useState<SavedRunState | null>(() =>
+    typeof window !== 'undefined' ? GameEngine3D.loadSavedRun() : null,
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [rustModalOpen, setRustModalOpen] = useState(false);
   const [contextLost, setContextLost] = useState(false);
 
   const rustModalOpenRef = useRef(false);
   rustModalOpenRef.current = rustModalOpen;
+
+  const settingsOpenRef = useRef(false);
+  settingsOpenRef.current = settingsOpen;
 
   const gameStateRef = useRef<GameState>('title');
   gameStateRef.current = gameState;
@@ -76,11 +131,15 @@ export default function App() {
       onStateChange: (nextState, summary) => {
         setGameState(nextState);
         setRunSummary(summary);
+        if (nextState === 'title' || nextState === 'gameover') {
+          setSavedRun(GameEngine3D.loadSavedRun());
+        }
       },
       onContextLostChange: (lost) => {
         setContextLost(lost);
       },
     });
+    engine.applySettings(loadSettings());
     engineRef.current = engine;
     engine.startLoop();
 
@@ -95,13 +154,35 @@ export default function App() {
     };
   }, []);
 
+  const handleSettingsChange = useCallback((next: GameSettings) => {
+    setSettings(next);
+    saveSettings(next);
+    engineRef.current?.applySettings(next);
+  }, []);
+
   const handleStart = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     setRustModalOpen(false);
+    setSettingsOpen(false);
     engineRef.current?.startNewGame();
+    setSavedRun(GameEngine3D.loadSavedRun());
     engineRef.current?.focusCanvas();
+  }, []);
+
+  const handleContinue = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setRustModalOpen(false);
+    setSettingsOpen(false);
+    const ok = engineRef.current?.continueSavedGame();
+    if (ok) {
+      engineRef.current?.focusCanvas();
+    } else {
+      setSavedRun(null);
+    }
   }, []);
 
   const handleResume = useCallback(() => {
@@ -114,6 +195,7 @@ export default function App() {
 
   const handleBackToTitle = useCallback(() => {
     engineRef.current?.setState('title');
+    setSavedRun(GameEngine3D.loadSavedRun());
   }, []);
 
   const handleTogglePause = useCallback(() => {
@@ -127,13 +209,26 @@ export default function App() {
     engineRef.current?.setState('shop');
   }, []);
 
+  const handleStartNextWaveEarly = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    engineRef.current?.startNextWaveEarly();
+    engineRef.current?.focusCanvas();
+  }, []);
+
   const handleBuyShopItem = useCallback((item: ShopItemId) => {
     engineRef.current?.buyShopItem(item);
+    setSavedRun(GameEngine3D.loadSavedRun());
   }, []);
 
   const handleToggleMute = useCallback(() => {
-    const nextMuted = soundEngine.toggleMute();
-    setMuted(nextMuted);
+    setSettings((prev) => {
+      const next = { ...prev, muted: !prev.muted };
+      saveSettings(next);
+      engineRef.current?.applySettings(next);
+      return next;
+    });
   }, []);
 
   const handleSelectWeapon = useCallback((weapon: WeaponId) => {
@@ -143,6 +238,12 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (settingsOpenRef.current) {
+        if (e.code === 'Escape') {
+          setSettingsOpen(false);
+        }
+        return;
+      }
       if (rustModalOpenRef.current) {
         if (e.code === 'Escape') {
           setRustModalOpen(false);
@@ -197,7 +298,10 @@ export default function App() {
       {gameState === 'title' && (
         <TitleOverlay
           bestScore={hud.bestScore}
-          onStart={handleStart}
+          savedRun={savedRun}
+          onNewGame={handleStart}
+          onContinue={handleContinue}
+          onOpenSettings={() => setSettingsOpen(true)}
           onOpenRustCode={() => setRustModalOpen(true)}
         />
       )}
@@ -206,20 +310,23 @@ export default function App() {
       {gameState === 'playing' && (
         <GameHud
           hud={hud}
-          muted={muted}
+          muted={settings.muted}
+          crosshairColor={settings.crosshairColor}
           onToggleMute={handleToggleMute}
           onTogglePause={handleTogglePause}
           onOpenShop={handleOpenShop}
+          onStartNextWaveEarly={handleStartNextWaveEarly}
           onRestart={handleStart}
           onSelectWeapon={handleSelectWeapon}
         />
       )}
 
-      {/* Shop Modal */}
+      {/* Modern Armory Shop Modal */}
       <ShopModal
         open={gameState === 'shop'}
         hud={hud}
         onBuy={handleBuyShopItem}
+        onStartNextWave={handleStartNextWaveEarly}
         onClose={handleResume}
       />
 
@@ -229,8 +336,17 @@ export default function App() {
         summary={runSummary}
         onResume={handleResume}
         onRestart={handleStart}
+        onOpenSettings={() => setSettingsOpen(true)}
         onBackToTitle={handleBackToTitle}
         onOpenRustCode={() => setRustModalOpen(true)}
+      />
+
+      {/* Settings Modal */}
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        onChange={handleSettingsChange}
+        onClose={() => setSettingsOpen(false)}
       />
 
       {/* Rust macroquad 3D Source Viewer Modal */}

@@ -1,13 +1,26 @@
-import { Coins, Pause, RotateCcw, Shield, ShoppingBag, User, Volume2, VolumeX } from 'lucide-react';
-import { WEAPON_SPECS } from '../game/rules';
-import type { HudSnapshot, WeaponId } from '../game/types';
+import {
+  Clock,
+  Coins,
+  Pause,
+  RotateCcw,
+  Shield,
+  ShoppingBag,
+  User,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
+import { WEAPON_SPECS, formatTimerMMSS } from '../game/rules';
+import type { CrosshairColor, HudSnapshot, WeaponId } from '../game/types';
 
 interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
+  crosshairColor: CrosshairColor;
   onToggleMute: () => void;
   onTogglePause: () => void;
   onOpenShop: () => void;
+  onStartNextWaveEarly: () => void;
   onRestart: () => void;
   onSelectWeapon: (weapon: WeaponId) => void;
 }
@@ -17,9 +30,11 @@ const WEAPON_ORDER: WeaponId[] = ['knife', 'pistol', 'rifle'];
 export function GameHud({
   hud,
   muted,
+  crosshairColor,
   onToggleMute,
   onTogglePause,
   onOpenShop,
+  onStartNextWaveEarly,
   onRestart,
   onSelectWeapon,
 }: GameHudProps) {
@@ -46,11 +61,26 @@ export function GameHud({
         className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
       >
         <div className="relative h-8 w-8">
-          <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#F1EDE4] shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
-          <span className="absolute left-1/2 top-0.5 h-2 w-0.5 -translate-x-1/2 bg-[#F1EDE4]/85" />
-          <span className="absolute bottom-0.5 left-1/2 h-2 w-0.5 -translate-x-1/2 bg-[#F1EDE4]/85" />
-          <span className="absolute left-0.5 top-1/2 h-0.5 w-2 -translate-y-1/2 bg-[#F1EDE4]/85" />
-          <span className="absolute right-0.5 top-1/2 h-0.5 w-2 -translate-y-1/2 bg-[#F1EDE4]/85" />
+          <span
+            className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-[0_0_4px_rgba(0,0,0,0.9)]"
+            style={{ backgroundColor: crosshairColor }}
+          />
+          <span
+            className="absolute left-1/2 top-0.5 h-2 w-0.5 -translate-x-1/2 opacity-90"
+            style={{ backgroundColor: crosshairColor }}
+          />
+          <span
+            className="absolute bottom-0.5 left-1/2 h-2 w-0.5 -translate-x-1/2 opacity-90"
+            style={{ backgroundColor: crosshairColor }}
+          />
+          <span
+            className="absolute left-0.5 top-1/2 h-0.5 w-2 -translate-y-1/2 opacity-90"
+            style={{ backgroundColor: crosshairColor }}
+          />
+          <span
+            className="absolute right-0.5 top-1/2 h-0.5 w-2 -translate-y-1/2 opacity-90"
+            style={{ backgroundColor: crosshairColor }}
+          />
 
           {hud.hitMarkerActive && (
             <>
@@ -140,12 +170,41 @@ export function GameHud({
           </div>
         </div>
 
-        {/* Top-Center: Boss Bar or Wave/Weapon Unlock Banner */}
-        <div className="hidden flex-col items-center md:flex">
-          {hud.bossHpRatio !== null ? (
-            <div className="flex flex-col items-center gap-1">
+        {/* Top-Center: Boss Bar, Intermission Timer + Start Early, or Banner */}
+        <div className="flex flex-col items-center">
+          {hud.wavePhase === 'prep' ? (
+            <div className="pointer-events-auto fixed left-1/2 top-24 flex -translate-x-1/2 flex-col items-center gap-1.5 rounded-md border border-[#38BDF8]/55 bg-[#0F1724]/92 px-3 py-2 text-center shadow-lg md:static md:translate-x-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-[#BAE6FD]">
+                <Clock className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
+                <span>ВОЛНА {hud.nextWave} ЧЕРЕЗ</span>
+                <span
+                  data-testid="hud-prep-timer"
+                  className="font-mono-code text-xs font-extrabold tabular-nums text-[#FDE68A]"
+                >
+                  {formatTimerMMSS(hud.prepTimer)}
+                </span>
+              </div>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-start-wave-early"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onStartNextWaveEarly();
+                }}
+                className="inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-sm bg-[#E05A2B] px-3 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#C94B20] whitespace-nowrap"
+              >
+                <Zap className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                <span>
+                  Начать волну [G]
+                  {hud.earlyStartBonus > 0 ? ` · +${hud.earlyStartBonus} зол.` : ''}
+                </span>
+              </button>
+            </div>
+          ) : hud.bossHpRatio !== null ? (
+            <div className="hidden flex-col items-center gap-1 md:flex">
               <span className="hud-text-stroke text-xs font-bold tracking-wider text-[#F472B6]">
-                ВЛАДЫКА ПОРТАЛА
+                ЛОРД ПОРТАЛА
               </span>
               <div className="h-3 w-64 overflow-hidden rounded-xs border border-[#0B0D11] bg-[#181C23]">
                 <div
@@ -160,7 +219,7 @@ export function GameHud({
             </div>
           ) : (
             hud.bannerText && (
-              <div className="hud-text-stroke font-display text-sm font-bold tracking-wide text-[#F1EDE4]">
+              <div className="hud-text-stroke hidden font-display text-sm font-bold tracking-wide text-[#F1EDE4] md:block">
                 {hud.bannerText}
               </div>
             )

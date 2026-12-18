@@ -1,8 +1,12 @@
 export type GameState = 'title' | 'playing' | 'paused' | 'shop' | 'gameover';
 
+export type WavePhase = 'combat' | 'prep';
+
 export type WeaponId = 'knife' | 'pistol' | 'rifle';
 
 export type MonsterKind = 'runner' | 'spitter' | 'brute' | 'overlord';
+
+export type CrosshairColor = '#F1EDE4' | '#38BDF8' | '#10B981' | '#F59E0B' | '#EF4444';
 
 export type ShopItemId =
   | 'buy_pistol'
@@ -15,6 +19,34 @@ export type ShopItemId =
   | 'upgrade_tower_defense'
   | 'heal_player'
   | 'repair_tower';
+
+export interface GameSettings {
+  sensitivity: number; // 0.4 .. 2.2
+  fov: number; // 60 .. 90
+  volume: number; // 0 .. 1
+  muted: boolean;
+  crosshairColor: CrosshairColor;
+}
+
+export interface SavedRunState {
+  wave: number;
+  wavePhase: WavePhase;
+  prepTimer: number;
+  score: number;
+  kills: number;
+  runElapsed: number;
+  playerHp: number;
+  gold: number;
+  activeWeapon: WeaponId;
+  unlockedWeapons: WeaponId[];
+  weaponLevels: Record<WeaponId, number>;
+  ammo: Record<WeaponId, number>;
+  reserveAmmo: Record<WeaponId, number>;
+  towerHp: number;
+  towerMaxHp: number;
+  towerDefenseLevel: number;
+  savedAt: number;
+}
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -167,6 +199,10 @@ export interface HudSnapshot {
   score: number;
   bestScore: number;
   wave: number;
+  nextWave: number;
+  wavePhase: WavePhase;
+  prepTimer: number;
+  earlyStartBonus: number;
   maxWaves: number;
   kills: number;
   monstersRemaining: number;

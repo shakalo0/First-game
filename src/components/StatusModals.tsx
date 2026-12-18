@@ -1,4 +1,4 @@
-import { Code2, Home, Play, RotateCcw } from 'lucide-react';
+import { Code2, Home, Play, RotateCcw, Settings } from 'lucide-react';
 import type { GameState, RunSummary } from '../game/types';
 
 interface StatusModalsProps {
@@ -6,6 +6,7 @@ interface StatusModalsProps {
   summary: RunSummary | null;
   onResume: () => void;
   onRestart: () => void;
+  onOpenSettings: () => void;
   onBackToTitle: () => void;
   onOpenRustCode: () => void;
 }
@@ -15,6 +16,7 @@ export function StatusModals({
   summary,
   onResume,
   onRestart,
+  onOpenSettings,
   onBackToTitle,
   onOpenRustCode,
 }: StatusModalsProps) {
@@ -54,6 +56,15 @@ export function StatusModals({
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               <span>Начать заново</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-md border border-[#384152] bg-[#1A202B] px-5 py-2.5 text-sm font-semibold text-[#F1EDE4] transition-colors hover:bg-[#242C3A] whitespace-nowrap"
+            >
+              <Settings className="h-4 w-4 text-[#38BDF8]" aria-hidden="true" />
+              <span>Настройки</span>
             </button>
 
             <button

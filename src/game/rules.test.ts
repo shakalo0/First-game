@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   INITIAL_GOLD,
+  INTERMISSION_SECONDS,
   MAX_TOWER_DEFENSE_LEVEL,
   MAX_WEAPON_LEVEL,
   PORTAL_POS,
@@ -9,6 +10,8 @@ import {
   applyPlayerDamage,
   applyTowerDamage,
   buildWaveSpawnQueue,
+  calculateEarlyWaveBonus,
+  calculateWaveClearBonus,
   canReloadWeapon,
   clampDt,
   clampPlayerToCourtyard,
@@ -17,6 +20,7 @@ import {
   createInitialPlayer,
   createInitialTower,
   createMonsterFromPortal,
+  formatTimerMMSS,
   getEffectiveWeaponStats,
   getTowerDefenseStats,
   getTowerDefenseUpgradeCost,
@@ -57,7 +61,7 @@ test('shop purchases weapons, ammo packs, weapon upgrades, and tower defense upg
   const tower = createInitialTower();
   assert.equal(player.gold, INITIAL_GOLD);
 
-  // Cannot buy pistol with initial 60 gold (costs 120)
+  // Cannot buy pistol with initial gold (costs 140)
   assert.equal(purchaseShopItem(player, tower, 'buy_pistol').ok, false);
   // Cannot buy ammo or upgrade locked pistol before buying it
   assert.equal(purchaseShopItem(player, tower, 'ammo_pistol').ok, false);
@@ -188,4 +192,26 @@ test('tower and player damage reach 0 HP cleanly', () => {
   player.invulnTimer = 0;
   applyPlayerDamage(player, 100);
   assert.equal(player.hp, 0);
+});
+
+test('3-minute intermission timer formatting and economy bonuses work accurately', () => {
+  assert.equal(INTERMISSION_SECONDS, 180);
+  assert.equal(formatTimerMMSS(180), '03:00');
+  assert.equal(formatTimerMMSS(125.2), '02:06');
+  assert.equal(formatTimerMMSS(0), '00:00');
+  assert.equal(formatTimerMMSS(-4), '00:00');
+
+  assert.equal(calculateWaveClearBonus(1), 90);
+  assert.equal(calculateWaveClearBonus(2), 130);
+  assert.equal(calculateWaveClearBonus(5), 250);
+
+  assert.equal(calculateEarlyWaveBonus(180), 60);
+  assert.equal(calculateEarlyWaveBonus(90), 30);
+  assert.equal(calculateEarlyWaveBonus(2), 0);
+  assert.equal(calculateEarlyWaveBonus(0), 0);
+
+  // Initial gold lets player buy pistol after ~3 wave-1 kills + clear bonus easily
+  assert.equal(INITIAL_GOLD, 80);
+  assert.ok(INITIAL_GOLD < WEAPON_SPECS.pistol.shopCost);
+  assert.ok(WEAPON_SPECS.pistol.shopCost < WEAPON_SPECS.rifle.shopCost);
 });

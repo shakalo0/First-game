@@ -378,6 +378,548 @@ function createChitinBumpTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+interface PbrTriple {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+}
+
+function finalizePbrTriple(
+  colorCanvas: HTMLCanvasElement,
+  bumpCanvas: HTMLCanvasElement,
+  roughCanvas: HTMLCanvasElement,
+  maxAnisotropy: number,
+  repeatX = 1.5,
+  repeatY = 1.5,
+): PbrTriple {
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeatX, repeatY);
+  map.anisotropy = maxAnisotropy;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(repeatX, repeatY);
+  bumpMap.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(repeatX, repeatY);
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { map, bumpMap, roughnessMap };
+}
+
+function createDaemonRunnerTextures(maxAnisotropy: number): PbrTriple {
+  // Khorne Bloodletter: scorched crimson-obsidian daemonhide, bone ridges, brass scars, ember fissures
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+
+  const b = document.createElement('canvas');
+  b.width = size;
+  b.height = size;
+  const bctx = b.getContext('2d')!;
+
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rctx = r.getContext('2d')!;
+
+  const baseGrad = ctx.createLinearGradient(0, 0, size, size);
+  baseGrad.addColorStop(0, '#5a1012');
+  baseGrad.addColorStop(0.5, '#8c1d18');
+  baseGrad.addColorStop(1, '#3b0b0d');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  bctx.fillStyle = '#686868';
+  bctx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#A8A8A8';
+  rctx.fillRect(0, 0, size, size);
+
+  // Muscular striations and bone-red chitin plates
+  for (let i = 0; i < 42; i++) {
+    const y = (i / 42) * size;
+    const wave = Math.sin(i * 0.7) * 14;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(220, 60, 42, 0.38)' : 'rgba(28, 6, 8, 0.55)';
+    ctx.lineWidth = i % 4 === 0 ? 5 : 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(size * 0.33, y + wave, size * 0.66, y - wave, size, y);
+    ctx.stroke();
+
+    bctx.strokeStyle = i % 3 === 0 ? '#D8D8D8' : '#282828';
+    bctx.lineWidth = i % 4 === 0 ? 5 : 2.5;
+    bctx.beginPath();
+    bctx.moveTo(0, y);
+    bctx.bezierCurveTo(size * 0.33, y + wave, size * 0.66, y - wave, size, y);
+    bctx.stroke();
+  }
+
+  // Scaled dorsal carapace chevrons
+  for (let row = 0; row < 8; row++) {
+    const y = row * 32 + 12;
+    for (let col = 0; col < 6; col++) {
+      const x = col * 46 + (row % 2) * 22;
+      ctx.fillStyle = seededNoise(col, row, 41) > 0.5 ? 'rgba(130, 26, 20, 0.65)' : 'rgba(72, 14, 16, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 10);
+      ctx.lineTo(x + 18, y);
+      ctx.lineTo(x, y + 10);
+      ctx.lineTo(x - 18, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      bctx.fillStyle = '#C8C8C8';
+      bctx.beginPath();
+      bctx.moveTo(x, y - 9);
+      bctx.lineTo(x + 16, y);
+      bctx.lineTo(x, y + 9);
+      bctx.lineTo(x - 16, y);
+      bctx.closePath();
+      bctx.fill();
+    }
+  }
+
+  // Glowing ember fissures & burnt brass battle scars
+  for (let i = 0; i < 16; i++) {
+    const x0 = seededNoise(i, 1, 101) * size;
+    const y0 = seededNoise(i, 2, 103) * size;
+    const x1 = x0 + (seededNoise(i, 3, 107) - 0.5) * 65;
+    const y1 = y0 + (seededNoise(i, 4, 109) - 0.5) * 65;
+    const isBrass = i % 3 === 0;
+    ctx.strokeStyle = isBrass ? 'rgba(180, 125, 45, 0.7)' : 'rgba(249, 115, 22, 0.78)';
+    ctx.lineWidth = isBrass ? 1.8 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    rctx.strokeStyle = isBrass ? '#454545' : '#282828';
+    rctx.lineWidth = 2.2;
+    rctx.beginPath();
+    rctx.moveTo(x0, y0);
+    rctx.lineTo(x1, y1);
+    rctx.stroke();
+
+    bctx.strokeStyle = '#181818';
+    bctx.lineWidth = 2;
+    bctx.beginPath();
+    bctx.moveTo(x0, y0);
+    bctx.lineTo(x1, y1);
+    bctx.stroke();
+  }
+
+  // Fine scorched ash grain
+  for (let i = 0; i < 800; i++) {
+    const px = seededNoise(i, 5, 131) * size;
+    const py = seededNoise(i, 6, 137) * size;
+    ctx.fillStyle = seededNoise(i, 7, 139) > 0.5 ? 'rgba(15,4,4,0.28)' : 'rgba(239,68,68,0.16)';
+    ctx.fillRect(px, py, 2, 2);
+  }
+
+  return finalizePbrTriple(c, b, r, maxAnisotropy, 1.5, 1.5);
+}
+
+function createPlagueSpitterTextures(maxAnisotropy: number): PbrTriple {
+  // Nurgle Plaguebearer: putrid olive-bile chitin, chartreuse pustules, verdigris rot streaks
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+
+  const b = document.createElement('canvas');
+  b.width = size;
+  b.height = size;
+  const bctx = b.getContext('2d')!;
+
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rctx = r.getContext('2d')!;
+
+  ctx.fillStyle = '#384624';
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#707070';
+  bctx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#B8B8B8';
+  rctx.fillRect(0, 0, size, size);
+
+  // Mottled rotten hide patches
+  for (let i = 0; i < 70; i++) {
+    const x = seededNoise(i, 1, 211) * size;
+    const y = seededNoise(i, 2, 223) * size;
+    const rad = 10 + seededNoise(i, 3, 227) * 28;
+    const n = seededNoise(i, 4, 229);
+    const col =
+      n < 0.35
+        ? 'rgba(74, 98, 38, 0.55)'
+        : n < 0.7
+          ? 'rgba(42, 72, 62, 0.48)'
+          : 'rgba(66, 48, 32, 0.45)';
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Verdigris ooze streaks dripping vertically
+  for (let i = 0; i < 24; i++) {
+    const x = seededNoise(i, 5, 233) * size;
+    const y = seededNoise(i, 6, 239) * size;
+    const len = 35 + seededNoise(i, 7, 241) * 75;
+    const grad = ctx.createLinearGradient(x, y, x, y + len);
+    grad.addColorStop(0, 'rgba(132, 204, 22, 0.58)');
+    grad.addColorStop(0.5, 'rgba(20, 184, 166, 0.34)');
+    grad.addColorStop(1, 'rgba(20, 184, 166, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x - 2, y, 4.5, len);
+
+    // Wet glistening ooze is smoother (lower roughness)
+    rctx.fillStyle = 'rgba(40, 40, 40, 0.72)';
+    rctx.fillRect(x - 2, y, 4.5, len);
+  }
+
+  // Chartreuse plague pustules & boils with high bump domes
+  for (let i = 0; i < 38; i++) {
+    const x = seededNoise(i, 8, 251) * size;
+    const y = seededNoise(i, 9, 257) * size;
+    const rad = 4 + seededNoise(i, 10, 263) * 10;
+
+    const pGrad = ctx.createRadialGradient(x - rad * 0.2, y - rad * 0.2, 1, x, y, rad);
+    pGrad.addColorStop(0, '#D9F99D');
+    pGrad.addColorStop(0.45, '#84CC16');
+    pGrad.addColorStop(0.82, '#365314');
+    pGrad.addColorStop(1, 'rgba(28, 36, 18, 0.85)');
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    const bGrad = ctx.createRadialGradient(x, y, 1, x, y, rad);
+    bGrad.addColorStop(0, '#FAFAFA');
+    bGrad.addColorStop(0.75, '#9A9A9A');
+    bGrad.addColorStop(1, '#2E2E2E');
+    bctx.fillStyle = bGrad;
+    bctx.beginPath();
+    bctx.arc(x, y, rad, 0, Math.PI * 2);
+    bctx.fill();
+
+    // Glossy pustule heads
+    rctx.fillStyle = '#323232';
+    rctx.beginPath();
+    rctx.arc(x, y, rad * 0.78, 0, Math.PI * 2);
+    rctx.fill();
+  }
+
+  // Corroded stitching seams
+  ctx.strokeStyle = 'rgba(25, 32, 18, 0.7)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, size * 0.35);
+  ctx.lineTo(size, size * 0.39);
+  ctx.moveTo(0, size * 0.72);
+  ctx.lineTo(size, size * 0.68);
+  ctx.stroke();
+
+  return finalizePbrTriple(c, b, r, maxAnisotropy, 1.5, 1.5);
+}
+
+function createChaosBruteTextures(maxAnisotropy: number): PbrTriple {
+  // Chaos Juggernaut: riveted dark gunmetal & crimson ceramite armor, brass trim, hazard chevrons
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+
+  const b = document.createElement('canvas');
+  b.width = size;
+  b.height = size;
+  const bctx = b.getContext('2d')!;
+
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rctx = r.getContext('2d')!;
+
+  // Dark gunmetal steel substrate
+  ctx.fillStyle = '#242830';
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#404040';
+  bctx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#858585';
+  rctx.fillRect(0, 0, size, size);
+
+  // Heavy ceramite crimson armor panels with recessed joints & tarnished brass trim
+  const panels = [
+    { x: 6, y: 6, w: 118, h: 118 },
+    { x: 132, y: 6, w: 118, h: 118 },
+    { x: 6, y: 132, w: 118, h: 118 },
+    { x: 132, y: 132, w: 118, h: 118 },
+  ];
+
+  panels.forEach((p, idx) => {
+    const grad = ctx.createLinearGradient(p.x, p.y, p.x + p.w, p.y + p.h);
+    if (idx === 0 || idx === 3) {
+      grad.addColorStop(0, '#7f1d1d');
+      grad.addColorStop(0.55, '#591316');
+      grad.addColorStop(1, '#360a0d');
+    } else {
+      grad.addColorStop(0, '#3a414d');
+      grad.addColorStop(0.55, '#2b303a');
+      grad.addColorStop(1, '#1c2028');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+
+    // Ornate Chaos brass trim border
+    ctx.strokeStyle = '#B47E2E';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+    ctx.strokeStyle = 'rgba(245, 208, 120, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(p.x + 5, p.y + 5, p.w - 10, p.h - 10);
+
+    // Raised armor bump
+    bctx.fillStyle = '#B8B8B8';
+    bctx.fillRect(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
+    bctx.strokeStyle = '#EFEFEF';
+    bctx.lineWidth = 4;
+    bctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+
+    // Lower roughness on brass trim
+    rctx.fillStyle = '#909090';
+    rctx.fillRect(p.x + 5, p.y + 5, p.w - 10, p.h - 10);
+    rctx.strokeStyle = '#383838';
+    rctx.lineWidth = 5;
+    rctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+
+    // Corner rivets
+    const rivetOffsets = [
+      [11, 11],
+      [p.w - 11, 11],
+      [11, p.h - 11],
+      [p.w - 11, p.h - 11],
+      [p.w / 2, 11],
+      [p.w / 2, p.h - 11],
+    ];
+    for (const [rx, ry] of rivetOffsets) {
+      ctx.fillStyle = '#D9A64E';
+      ctx.beginPath();
+      ctx.arc(p.x + rx, p.y + ry, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(15, 10, 5, 0.6)';
+      ctx.beginPath();
+      ctx.arc(p.x + rx + 1, p.y + ry + 1, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      bctx.fillStyle = '#FFFFFF';
+      bctx.beginPath();
+      bctx.arc(p.x + rx, p.y + ry, 3.4, 0, Math.PI * 2);
+      bctx.fill();
+    }
+  });
+
+  // Industrial Iron Warriors hazard stripe band across bottom panel
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(12, 214, 106, 26);
+  ctx.clip();
+  ctx.fillStyle = '#141414';
+  ctx.fillRect(12, 214, 106, 26);
+  ctx.fillStyle = '#D99B26';
+  for (let i = -32; i < 140; i += 18) {
+    ctx.beginPath();
+    ctx.moveTo(i, 240);
+    ctx.lineTo(i + 9, 240);
+    ctx.lineTo(i + 25, 214);
+    ctx.lineTo(i + 16, 214);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Scorched battle gouges & metallic chips
+  for (let i = 0; i < 28; i++) {
+    const x0 = seededNoise(i, 1, 331) * size;
+    const y0 = seededNoise(i, 2, 337) * size;
+    const len = 10 + seededNoise(i, 3, 347) * 32;
+    const ang = seededNoise(i, 4, 349) * Math.PI * 2;
+    const x1 = x0 + Math.cos(ang) * len;
+    const y1 = y0 + Math.sin(ang) * len;
+
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(226, 232, 240, 0.42)' : 'rgba(12, 10, 10, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    bctx.strokeStyle = '#181818';
+    bctx.lineWidth = 2;
+    bctx.beginPath();
+    bctx.moveTo(x0, y0);
+    bctx.lineTo(x1, y1);
+    bctx.stroke();
+
+    rctx.strokeStyle = '#2B2B2B';
+    rctx.lineWidth = 2;
+    rctx.beginPath();
+    rctx.moveTo(x0, y0);
+    rctx.lineTo(x1, y1);
+    rctx.stroke();
+  }
+
+  return finalizePbrTriple(c, b, r, maxAnisotropy, 1.25, 1.25);
+}
+
+function createOverlordDaemonTextures(maxAnisotropy: number): PbrTriple {
+  // Daemon Prince / Portal Overlord: warped obsidian-violet plate etched with glowing magenta-gold runes & baroque filigree
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+
+  const b = document.createElement('canvas');
+  b.width = size;
+  b.height = size;
+  const bctx = b.getContext('2d')!;
+
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rctx = r.getContext('2d')!;
+
+  const bg = ctx.createRadialGradient(size / 2, size / 2, 14, size / 2, size / 2, size * 0.72);
+  bg.addColorStop(0, '#4c1d95');
+  bg.addColorStop(0.55, '#2e1065');
+  bg.addColorStop(1, '#120521');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  bctx.fillStyle = '#555555';
+  bctx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#6C6C6C';
+  rctx.fillRect(0, 0, size, size);
+
+  // Eight-pointed Chaos star filigree centered on plate
+  const cx = size / 2;
+  const cy = size / 2;
+  ctx.save();
+  ctx.translate(cx, cy);
+  bctx.save();
+  bctx.translate(cx, cy);
+  rctx.save();
+  rctx.translate(cx, cy);
+
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeStyle = i % 2 === 0 ? '#E879F9' : '#D9A441';
+    ctx.lineWidth = i % 2 === 0 ? 3.2 : 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -12);
+    ctx.lineTo(0, -96);
+    ctx.lineTo(-9, -78);
+    ctx.moveTo(0, -96);
+    ctx.lineTo(9, -78);
+    ctx.stroke();
+
+    bctx.rotate(Math.PI / 4);
+    bctx.strokeStyle = '#FFFFFF';
+    bctx.lineWidth = 4;
+    bctx.beginPath();
+    bctx.moveTo(0, -12);
+    bctx.lineTo(0, -96);
+    bctx.stroke();
+
+    rctx.rotate(Math.PI / 4);
+    rctx.strokeStyle = '#242424';
+    rctx.lineWidth = 4;
+    rctx.beginPath();
+    rctx.moveTo(0, -12);
+    rctx.lineTo(0, -96);
+    rctx.stroke();
+  }
+  ctx.restore();
+  bctx.restore();
+  rctx.restore();
+
+  // Concentric arcane rune rings
+  [44, 78, 108].forEach((rad, idx) => {
+    ctx.strokeStyle = idx === 1 ? '#D9A441' : 'rgba(244, 114, 182, 0.85)';
+    ctx.lineWidth = idx === 1 ? 4 : 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.stroke();
+
+    bctx.strokeStyle = '#E0E0E0';
+    bctx.lineWidth = 4;
+    bctx.beginPath();
+    bctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    bctx.stroke();
+
+    rctx.strokeStyle = '#222222';
+    rctx.lineWidth = 4;
+    rctx.beginPath();
+    rctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    rctx.stroke();
+  });
+
+  // Glowing magenta rune ticks around border
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const x0 = cx + Math.cos(a) * 84;
+    const y0 = cy + Math.sin(a) * 84;
+    const x1 = cx + Math.cos(a) * 102;
+    const y1 = cy + Math.sin(a) * 102;
+    ctx.strokeStyle = i % 2 === 0 ? '#F0ABFC' : '#FDE047';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+
+  // Baroque brass corner frames
+  ctx.strokeStyle = '#C8963E';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(4, 4, size - 8, size - 8);
+  bctx.strokeStyle = '#F2F2F2';
+  bctx.lineWidth = 5;
+  bctx.strokeRect(4, 4, size - 8, size - 8);
+
+  // Obsidian crystalline micro-fractures
+  for (let i = 0; i < 22; i++) {
+    const x0 = seededNoise(i, 1, 503) * size;
+    const y0 = seededNoise(i, 2, 509) * size;
+    const x1 = x0 + (seededNoise(i, 3, 521) - 0.5) * 58;
+    const y1 = y0 + (seededNoise(i, 4, 523) - 0.5) * 58;
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+
+  return finalizePbrTriple(c, b, r, maxAnisotropy, 1.2, 1.2);
+}
+
 function createVolcanicBasinTextures(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
@@ -509,6 +1051,10 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const metalPbr = createBrushedMetalTextures(maxAniso);
   const gripBump = createKnurledGripBumpTexture();
   const chitinBump = createChitinBumpTexture();
+  const runnerPbr = createDaemonRunnerTextures(maxAniso);
+  const spitterPbr = createPlagueSpitterTextures(maxAniso);
+  const brutePbr = createChaosBruteTextures(maxAniso);
+  const overlordPbr = createOverlordDaemonTextures(maxAniso);
   const basinPbr = createVolcanicBasinTextures(maxAniso);
   const vortexTex = createPortalVortexTexture();
   const shadowTex = createContactShadowTexture();
@@ -587,35 +1133,45 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   });
 
   const runnerMaterial = new THREE.MeshStandardMaterial({
-    color: 0xea580c,
-    bumpMap: chitinBump,
-    bumpScale: 0.045,
-    roughness: 0.48,
-    metalness: 0.24,
+    color: 0xffffff,
+    map: runnerPbr.map,
+    bumpMap: runnerPbr.bumpMap,
+    bumpScale: 0.065,
+    roughnessMap: runnerPbr.roughnessMap,
+    roughness: 0.72,
+    metalness: 0.28,
   });
 
   const spitterMaterial = new THREE.MeshStandardMaterial({
-    color: 0x10b981,
-    bumpMap: chitinBump,
-    bumpScale: 0.04,
-    roughness: 0.4,
-    metalness: 0.22,
+    color: 0xffffff,
+    map: spitterPbr.map,
+    bumpMap: spitterPbr.bumpMap,
+    bumpScale: 0.075,
+    roughnessMap: spitterPbr.roughnessMap,
+    roughness: 0.65,
+    metalness: 0.2,
   });
 
   const bruteMaterial = new THREE.MeshStandardMaterial({
-    color: 0xb91c1c,
-    bumpMap: chitinBump,
-    bumpScale: 0.06,
-    roughness: 0.5,
-    metalness: 0.4,
+    color: 0xffffff,
+    map: brutePbr.map,
+    bumpMap: brutePbr.bumpMap,
+    bumpScale: 0.08,
+    roughnessMap: brutePbr.roughnessMap,
+    roughness: 0.6,
+    metalness: 0.62,
   });
 
   const overlordMaterial = new THREE.MeshStandardMaterial({
-    color: 0x9333ea,
-    bumpMap: chitinBump,
-    bumpScale: 0.055,
-    roughness: 0.34,
-    metalness: 0.55,
+    color: 0xffffff,
+    map: overlordPbr.map,
+    bumpMap: overlordPbr.bumpMap,
+    bumpScale: 0.075,
+    roughnessMap: overlordPbr.roughnessMap,
+    emissive: 0x581c87,
+    emissiveIntensity: 0.35,
+    roughness: 0.45,
+    metalness: 0.58,
   });
 
   const monsterArmorMaterial = new THREE.MeshStandardMaterial({
@@ -725,6 +1281,18 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     metalPbr.bumpMap,
     gripBump,
     chitinBump,
+    runnerPbr.map,
+    runnerPbr.bumpMap,
+    runnerPbr.roughnessMap,
+    spitterPbr.map,
+    spitterPbr.bumpMap,
+    spitterPbr.roughnessMap,
+    brutePbr.map,
+    brutePbr.bumpMap,
+    brutePbr.roughnessMap,
+    overlordPbr.map,
+    overlordPbr.bumpMap,
+    overlordPbr.roughnessMap,
     basinPbr.map,
     basinPbr.bumpMap,
     vortexTex,

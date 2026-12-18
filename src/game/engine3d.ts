@@ -14,6 +14,8 @@ import {
   COURTYARD_HALF_W,
   COURTYARD_MAX_Z,
   COURTYARD_MIN_Z,
+  DEFAULT_SETTINGS,
+  INTERMISSION_SECONDS,
   MAX_ATTACK_TOKENS,
   MAX_WAVES,
   PORTAL_POS,
@@ -22,8 +24,10 @@ import {
   applyPlayerDamage,
   applyTowerDamage,
   buildWaveSpawnQueue,
+  calculateEarlyWaveBonus,
   calculateKillGold,
   calculateKillScore,
+  calculateWaveClearBonus,
   canReloadWeapon,
   clampDt,
   clampPlayerToCourtyard,
@@ -39,6 +43,7 @@ import {
   trySwitchWeapon,
 } from './rules';
 import type {
+  GameSettings,
   GameState,
   HudSnapshot,
   MonsterEntity,
@@ -47,12 +52,15 @@ import type {
   PlayerFpsState,
   ProjectileEntity,
   RunSummary,
+  SavedRunState,
   ShopItemId,
   TowerState,
+  WavePhase,
   WeaponId,
 } from './types';
 
 const BEST_SCORE_STORAGE_KEY = 'iron_bastion_fps_best_score';
+const SAVE_STORAGE_KEY = 'iron_bastion_fps_save_v1';
 const PARTICLE_POOL_SIZE = 240;
 const EYE_HEIGHT = 1.75;
 
@@ -156,9 +164,12 @@ export class GameEngine3D {
   private score = 0;
   private bestScore = 0;
   private wave = 1;
+  private wavePhase: WavePhase = 'combat';
+  private prepTimer = 0;
   private kills = 0;
   private bannerText: string | null = null;
   private bannerTimer = 0;
+  private settings: GameSettings = { ...DEFAULT_SETTINGS };
 
   private keysHeld = new Set<string>();
   private justPressed = new Set<string>();
@@ -309,6 +320,145 @@ export class GameEngine3D {
     }
   }
 
+  public applySettings(next: GameSettings): void {
+    this.settings = { ...next };
+    const fov = Math.max(60, Math.min(90, next.fov));
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    soundEngine.setVolume(next.volume);
+    soundEngine.setMuted(next.muted);
+  }
+
+  public static loadSavedRun(): SavedRunState | null {
+    try {
+      const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<SavedRunState>;
+      if (
+        typeof parsed.wave !== 'number' ||
+        typeof parsed.playerHp !== 'number' ||
+        typeof parsed.towerHp !== 'number' ||
+        parsed.playerHp <= 0 ||
+        parsed.towerHp <= 0 ||
+        !Array.isArray(parsed.unlockedWeapons)
+      ) {
+        return null;
+      }
+      return parsed as SavedRunState;
+    } catch {
+      return null;
+    }
+  }
+
+  public static clearSavedRun(): void {
+    try {
+      window.localStorage.removeItem(SAVE_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+  }
+
+  private saveCurrentRun(): void {
+    if (this.state === 'title' || this.state === 'gameover') return;
+    if (this.player.hp <= 0 || this.tower.hp <= 0) return;
+    const saved: SavedRunState = {
+      wave: this.wave,
+      wavePhase: this.wavePhase,
+      prepTimer: Math.max(0, Math.round(this.prepTimer)),
+      score: Math.round(this.score),
+      kills: this.kills,
+      runElapsed: Math.round(this.runElapsed),
+      playerHp: Math.round(this.player.hp),
+      gold: Math.round(this.player.gold),
+      activeWeapon: this.player.activeWeapon,
+      unlockedWeapons: [...this.player.unlockedWeapons],
+      weaponLevels: { ...this.player.weaponLevels },
+      ammo: { ...this.player.ammo },
+      reserveAmmo: { ...this.player.reserveAmmo },
+      towerHp: Math.round(this.tower.hp),
+      towerMaxHp: Math.round(this.tower.maxHp),
+      towerDefenseLevel: this.tower.defenseLevel,
+      savedAt: Date.now(),
+    };
+    try {
+      window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(saved));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  public continueSavedGame(): boolean {
+    const saved = GameEngine3D.loadSavedRun();
+    if (!saved) return false;
+
+    this.clearInputs();
+    this.clearMonsterRigs();
+    this.clearDrops();
+    this.player = createInitialPlayer();
+    this.tower = createInitialTower();
+
+    this.player.hp = Math.max(1, Math.min(this.player.maxHp, saved.playerHp));
+    this.player.gold = Math.max(0, saved.gold);
+    this.player.unlockedWeapons = saved.unlockedWeapons.length > 0 ? [...saved.unlockedWeapons] : ['knife'];
+    if (!this.player.unlockedWeapons.includes('knife')) {
+      this.player.unlockedWeapons.unshift('knife');
+    }
+    this.player.activeWeapon = this.player.unlockedWeapons.includes(saved.activeWeapon)
+      ? saved.activeWeapon
+      : 'knife';
+    this.player.weaponLevels = {
+      knife: saved.weaponLevels?.knife ?? 1,
+      pistol: saved.weaponLevels?.pistol ?? 1,
+      rifle: saved.weaponLevels?.rifle ?? 1,
+    };
+    this.player.ammo = {
+      knife: 0,
+      pistol: saved.ammo?.pistol ?? WEAPON_SPECS.pistol.magSize,
+      rifle: saved.ammo?.rifle ?? WEAPON_SPECS.rifle.magSize,
+    };
+    this.player.reserveAmmo = {
+      knife: 0,
+      pistol: saved.reserveAmmo?.pistol ?? WEAPON_SPECS.pistol.initialReserve,
+      rifle: saved.reserveAmmo?.rifle ?? WEAPON_SPECS.rifle.initialReserve,
+    };
+
+    const defStats = getTowerDefenseStats(saved.towerDefenseLevel ?? 1);
+    this.tower.defenseLevel = defStats.level;
+    this.tower.maxHp = defStats.maxHp;
+    this.tower.hp = Math.max(1, Math.min(defStats.maxHp, saved.towerHp));
+
+    this.monsters = [];
+    this.projectiles = [];
+    this.score = saved.score ?? 0;
+    this.kills = saved.kills ?? 0;
+    this.runElapsed = saved.runElapsed ?? 0;
+    this.wave = Math.max(1, Math.min(MAX_WAVES, saved.wave));
+    this.trauma = 0;
+    this.hitstopTimer = 0;
+    this.muzzleFlashTimer = 0;
+    this.hitMarkerTimer = 0;
+    this.portalFlashTimer = 0;
+
+    if (saved.wavePhase === 'prep' && this.wave < MAX_WAVES) {
+      this.wavePhase = 'prep';
+      this.prepTimer = saved.prepTimer > 0 ? Math.min(INTERMISSION_SECONDS, saved.prepTimer) : INTERMISSION_SECONDS;
+      this.spawnQueue = [];
+      this.bannerText = `Подготовка к волне ${this.wave + 1}`;
+      this.bannerTimer = 2.6;
+    } else {
+      this.beginWave(this.wave);
+    }
+
+    this.state = 'playing';
+    this.weapons3d.root.visible = true;
+    document.body.dataset.state = 'playing';
+    this.callbacks.onStateChange('playing', null);
+    this.pushHud(true);
+    return true;
+  }
+
   private releasePointerLock(): void {
     try {
       if (document.pointerLockElement === this.renderer.domElement) {
@@ -376,13 +526,13 @@ export class GameEngine3D {
     this.projectiles = [];
     this.spawnQueue = [];
     this.monsters = [
-      createMonsterFromPortal('runner', 1, this.nextMonsterId++, -3.5),
-      createMonsterFromPortal('runner', 1, this.nextMonsterId++, 3.5),
-      createMonsterFromPortal('spitter', 2, this.nextMonsterId++, 0),
+      createMonsterFromPortal('runner', 1, this.nextMonsterId++, -4.1),
+      createMonsterFromPortal('brute', 3, this.nextMonsterId++, 3.6),
+      createMonsterFromPortal('spitter', 2, this.nextMonsterId++, -0.2),
     ];
-    this.monsters[0].z = -11;
-    this.monsters[1].z = -8;
-    this.monsters[2].z = -14;
+    this.monsters[0].z = -10.5;
+    this.monsters[1].z = -8.5;
+    this.monsters[2].z = -14.2;
     this.syncMonsterRigs();
 
     this.weapons3d.root.visible = false;
@@ -414,16 +564,44 @@ export class GameEngine3D {
     this.state = 'playing';
     this.weapons3d.root.visible = true;
     document.body.dataset.state = 'playing';
+    this.saveCurrentRun();
     this.callbacks.onStateChange('playing', null);
     this.pushHud(true);
   }
 
   private beginWave(waveNum: number): void {
     this.wave = waveNum;
+    this.wavePhase = 'combat';
+    this.prepTimer = 0;
     this.spawnQueue = buildWaveSpawnQueue(waveNum);
     this.spawnTimer = waveNum === 1 ? 0.55 : 1.05;
     this.bannerText = getWaveTitle(waveNum);
     this.bannerTimer = 2.8;
+  }
+
+  public startNextWaveEarly(): void {
+    if (this.wavePhase !== 'prep') return;
+    if (this.state !== 'playing' && this.state !== 'shop') return;
+    if (this.wave >= MAX_WAVES) return;
+
+    const bonus = calculateEarlyWaveBonus(this.prepTimer);
+    if (bonus > 0) {
+      this.player.gold += bonus;
+      soundEngine.playPickup();
+    }
+    this.beginWave(this.wave + 1);
+    if (bonus > 0) {
+      this.bannerText = `${getWaveTitle(this.wave)} (+${bonus} зол.)`;
+      this.bannerTimer = 3.0;
+    }
+    if (this.state === 'shop') {
+      this.state = 'playing';
+      this.weapons3d.root.visible = true;
+      document.body.dataset.state = 'playing';
+      this.callbacks.onStateChange('playing', null);
+    }
+    this.saveCurrentRun();
+    this.pushHud(true);
   }
 
   public selectWeapon(weapon: WeaponId): void {
@@ -436,12 +614,14 @@ export class GameEngine3D {
   public setState(next: GameState): void {
     if (next === this.state) return;
     if (next === 'title') {
+      this.saveCurrentRun();
       this.clearInputs();
       this.initTitleStage();
       this.callbacks.onStateChange('title', null);
       return;
     }
     if ((next === 'paused' || next === 'shop') && this.state === 'playing') {
+      this.saveCurrentRun();
       this.clearInputs();
       this.releasePointerLock();
       this.state = next;
@@ -481,6 +661,7 @@ export class GameEngine3D {
     const result = purchaseShopItem(this.player, this.tower, item);
     if (result.ok) {
       soundEngine.playPurchase();
+      this.saveCurrentRun();
       this.pushHud(true);
     }
     return result.ok;
@@ -625,20 +806,21 @@ export class GameEngine3D {
 
   private onPointerMove = (e: PointerEvent): void => {
     if (this.state !== 'playing') return;
+    const sens = Math.max(0.35, Math.min(2.5, this.settings.sensitivity));
     if (this.pointerLocked) {
-      this.player.yaw -= e.movementX * 0.0023;
+      this.player.yaw -= e.movementX * 0.0023 * sens;
       this.player.pitch = Math.max(
         -1.15,
-        Math.min(1.15, this.player.pitch - e.movementY * 0.0023),
+        Math.min(1.15, this.player.pitch - e.movementY * 0.0023 * sens),
       );
     } else if (this.mouseDown) {
       if (this.hasLastDrag) {
         const dx = e.clientX - this.lastDragX;
         const dy = e.clientY - this.lastDragY;
-        this.player.yaw -= dx * 0.004;
+        this.player.yaw -= dx * 0.004 * sens;
         this.player.pitch = Math.max(
           -1.15,
-          Math.min(1.15, this.player.pitch - dy * 0.004),
+          Math.min(1.15, this.player.pitch - dy * 0.004 * sens),
         );
       }
       this.lastDragX = e.clientX;
@@ -790,6 +972,11 @@ export class GameEngine3D {
         this.toggleShop();
       }
     }
+    if (this.justPressed.has('KeyG') && this.wavePhase === 'prep') {
+      if (this.state === 'playing' || this.state === 'shop') {
+        this.startNextWaveEarly();
+      }
+    }
     if (this.justPressed.has('KeyR') && this.state === 'paused') {
       this.startNewGame();
     }
@@ -823,7 +1010,17 @@ export class GameEngine3D {
       }
     }
 
-    this.stepPortalSpawner(dt);
+    if (this.wavePhase === 'prep') {
+      this.prepTimer = Math.max(0, this.prepTimer - dt);
+      if (this.prepTimer <= 0) {
+        this.beginWave(this.wave + 1);
+        this.saveCurrentRun();
+        this.pushHud(true);
+      }
+    } else {
+      this.stepPortalSpawner(dt);
+    }
+
     this.stepPlayer(dt);
     this.stepTowerDefense(dt);
     this.stepProjectiles(dt);
@@ -846,13 +1043,22 @@ export class GameEngine3D {
       return;
     }
 
-    const aliveMonsters = this.monsters.some((m) => m.hp > 0);
-    if (!aliveMonsters && this.spawnQueue.length === 0) {
-      if (this.wave >= MAX_WAVES) {
-        this.finishRun('victory');
-      } else {
-        this.beginWave(this.wave + 1);
-        this.pushHud(true);
+    if (this.wavePhase === 'combat') {
+      const aliveMonsters = this.monsters.some((m) => m.hp > 0);
+      if (!aliveMonsters && this.spawnQueue.length === 0) {
+        if (this.wave >= MAX_WAVES) {
+          this.finishRun('victory');
+        } else {
+          const waveBonus = calculateWaveClearBonus(this.wave);
+          this.player.gold += waveBonus;
+          this.wavePhase = 'prep';
+          this.prepTimer = INTERMISSION_SECONDS;
+          this.bannerText = `Волна ${this.wave} отбита · +${waveBonus} зол.`;
+          this.bannerTimer = 3.8;
+          soundEngine.playWeaponUnlock();
+          this.saveCurrentRun();
+          this.pushHud(true);
+        }
       }
     }
 
@@ -1203,7 +1409,7 @@ export class GameEngine3D {
     const group = new THREE.Group();
     const crystal = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.38, 0),
-      kind === 'tower_shield' ? this.mats.towerShieldMaterial : this.mats.spitterMaterial,
+      kind === 'tower_shield' ? this.mats.towerShieldMaterial : this.mats.sightGlowMaterial,
     );
     crystal.position.y = 0.75;
     group.add(crystal);
@@ -1702,6 +1908,7 @@ export class GameEngine3D {
     if (victory) soundEngine.playVictory();
     else soundEngine.playDefeat();
 
+    GameEngine3D.clearSavedRun();
     this.state = 'gameover';
     document.body.dataset.state = 'gameover';
     this.pushHud(true);
@@ -1725,7 +1932,9 @@ export class GameEngine3D {
     const outOfAmmo =
       activeStats.magSize > 0 && p.ammo[p.activeWeapon] === 0 && reserveAmmo === 0;
 
-    const sig = `${this.state}|${Math.round(p.hp)}|${Math.round(this.tower.hp)}|${this.tower.defenseLevel}|${Math.round(p.gold)}|${p.activeWeapon}|${p.unlockedWeapons.join(',')}|${p.weaponLevels.knife},${p.weaponLevels.pistol},${p.weaponLevels.rifle}|${p.ammo[p.activeWeapon]}|${reserveAmmo}|${reloading ? Math.round(reloadProgress * 20) : 'r'}|${this.score}|${this.wave}|${monstersRemaining}|${bossHpRatio?.toFixed(2) ?? 'n'}|${this.bannerText ?? ''}|${this.pointerLocked ? 1 : 0}|${hitActive ? 1 : 0}`;
+    const earlyStartBonus = this.wavePhase === 'prep' ? calculateEarlyWaveBonus(this.prepTimer) : 0;
+    const prepSecRounded = Math.ceil(this.prepTimer);
+    const sig = `${this.state}|${Math.round(p.hp)}|${Math.round(this.tower.hp)}|${this.tower.defenseLevel}|${Math.round(p.gold)}|${p.activeWeapon}|${p.unlockedWeapons.join(',')}|${p.weaponLevels.knife},${p.weaponLevels.pistol},${p.weaponLevels.rifle}|${p.ammo[p.activeWeapon]}|${reserveAmmo}|${reloading ? Math.round(reloadProgress * 20) : 'r'}|${this.score}|${this.wave}|${this.wavePhase}|${prepSecRounded}|${monstersRemaining}|${bossHpRatio?.toFixed(2) ?? 'n'}|${this.bannerText ?? ''}|${this.pointerLocked ? 1 : 0}|${hitActive ? 1 : 0}`;
     if (!force && sig === this.lastHudSignature) return;
     this.lastHudSignature = sig;
 
@@ -1755,6 +1964,10 @@ export class GameEngine3D {
       score: Math.round(this.score),
       bestScore: Math.round(this.bestScore),
       wave: this.wave,
+      nextWave: Math.min(MAX_WAVES, this.wave + 1),
+      wavePhase: this.wavePhase,
+      prepTimer: this.prepTimer,
+      earlyStartBonus,
       maxWaves: MAX_WAVES,
       kills: this.kills,
       monstersRemaining,

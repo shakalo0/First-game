@@ -360,25 +360,106 @@ fn generate_shield_texture() -> Texture2D {
     make_texture(&img)
 }
 
-fn generate_chitin_texture(base: (f32, f32, f32), seed: f32) -> Texture2D {
+fn generate_warhammer_runner_texture() -> Texture2D {
+    // Khorne Bloodletter: crimson-obsidian daemonhide with ember fissures & bone ridges
     let size: u16 = 128;
     let mut img = Image::gen_image_color(size, size, WHITE);
     for y in 0..size as u32 {
-        let band = ((y % 16) as f32 / 16.0 - 0.5).abs() * 2.0;
+        let band = ((y % 18) as f32 / 18.0 - 0.5).abs() * 2.0;
         for x in 0..size as u32 {
-            let scale = ((x as f32 * 0.35 + (y / 12) as f32 * 1.4).sin() * 0.5 + 0.5) * 26.0;
-            let n = (hash_noise(x as f32 * 0.4, y as f32 * 0.4, seed) - 0.5) * 24.0;
-            let rib = if band < 0.25 { -26.0 } else { 10.0 };
-            img.set_pixel(
-                x,
-                y,
-                Color::from_rgba(
-                    clamp_u8(base.0 + scale + n + rib),
-                    clamp_u8(base.1 + scale * 0.8 + n + rib),
-                    clamp_u8(base.2 + scale * 0.7 + n + rib),
-                    255,
-                ),
-            );
+            let fx = x as f32;
+            let fy = y as f32;
+            let striation = ((fy * 0.45 + (fx * 0.1).sin() * 3.0).sin() * 0.5 + 0.5) * 38.0;
+            let n = (hash_noise(fx * 0.35, fy * 0.35, 101.0) - 0.5) * 28.0;
+            let fissure = ((fx * 0.25 + fy * 0.18).sin()).abs() < 0.06 && band < 0.45;
+            let (r, g, b) = if fissure {
+                (242.0, 118.0, 26.0)
+            } else {
+                (118.0 + striation + n, 24.0 + striation * 0.22 + n * 0.3, 22.0 + n * 0.25)
+            };
+            img.set_pixel(x, y, Color::from_rgba(clamp_u8(r), clamp_u8(g), clamp_u8(b), 255));
+        }
+    }
+    make_texture(&img)
+}
+
+fn generate_warhammer_spitter_texture() -> Texture2D {
+    // Nurgle Plaguebearer: putrid olive chitin with chartreuse pustules & verdigris rot streaks
+    let size: u16 = 128;
+    let mut img = Image::gen_image_color(size, size, WHITE);
+    for y in 0..size as u32 {
+        for x in 0..size as u32 {
+            let fx = x as f32;
+            let fy = y as f32;
+            let mottle = hash_noise(fx * 0.12, fy * 0.12, 203.0);
+            let boil_cell = hash_noise((x / 16) as f32, (y / 16) as f32, 211.0);
+            let lx = (x % 16) as f32 - 8.0;
+            let ly = (y % 16) as f32 - 8.0;
+            let d = (lx * lx + ly * ly).sqrt();
+            let (r, g, b) = if boil_cell > 0.72 && d < 4.8 {
+                (186.0, 230.0, 62.0)
+            } else if ((fx * 0.3 + fy * 0.05).sin()) > 0.85 {
+                (36.0, 148.0, 118.0)
+            } else {
+                (58.0 + mottle * 34.0, 78.0 + mottle * 42.0, 38.0 + mottle * 24.0)
+            };
+            img.set_pixel(x, y, Color::from_rgba(clamp_u8(r), clamp_u8(g), clamp_u8(b), 255));
+        }
+    }
+    make_texture(&img)
+}
+
+fn generate_warhammer_brute_texture() -> Texture2D {
+    // Chaos Juggernaut: riveted dark gunmetal & crimson ceramite armor, brass trim & hazard stripes
+    let size: u16 = 128;
+    let mut img = Image::gen_image_color(size, size, WHITE);
+    for y in 0..size as u32 {
+        for x in 0..size as u32 {
+            let px = x % 64;
+            let py = y % 64;
+            let border = px < 4 || px > 59 || py < 4 || py > 59;
+            let rivet = (px == 9 || px == 54) && (py == 9 || py == 54);
+            let hazard = y >= 108 && y < 122 && ((x + y) / 10) % 2 == 0;
+            let n = (hash_noise(x as f32 * 0.5, y as f32 * 0.5, 307.0) - 0.5) * 18.0;
+            let (r, g, b) = if rivet {
+                (218.0, 168.0, 78.0)
+            } else if border {
+                (180.0, 128.0, 46.0)
+            } else if hazard {
+                (218.0, 158.0, 36.0)
+            } else if (x < 64 && y < 64) || (x >= 64 && y >= 64) {
+                (118.0 + n, 26.0 + n * 0.4, 28.0 + n * 0.4)
+            } else {
+                (54.0 + n, 60.0 + n, 72.0 + n)
+            };
+            img.set_pixel(x, y, Color::from_rgba(clamp_u8(r), clamp_u8(g), clamp_u8(b), 255));
+        }
+    }
+    make_texture(&img)
+}
+
+fn generate_warhammer_overlord_texture() -> Texture2D {
+    // Daemon Prince: obsidian-violet plate etched with magenta-gold Chaos runes
+    let size: u16 = 128;
+    let mut img = Image::gen_image_color(size, size, WHITE);
+    let c = size as f32 * 0.5;
+    for y in 0..size as u32 {
+        for x in 0..size as u32 {
+            let dx = x as f32 - c;
+            let dy = y as f32 - c;
+            let rad = (dx * dx + dy * dy).sqrt();
+            let ang = dy.atan2(dx);
+            let star = ((ang * 4.0).sin()).abs() < 0.08 && rad > 10.0 && rad < 52.0;
+            let ring = (rad - 28.0).abs() < 2.2 || (rad - 48.0).abs() < 2.2;
+            let (r, g, b) = if star {
+                (238.0, 126.0, 248.0)
+            } else if ring {
+                (218.0, 168.0, 68.0)
+            } else {
+                let fall = (1.0 - rad / 90.0).clamp(0.0, 1.0);
+                (38.0 + fall * 46.0, 14.0 + fall * 18.0, 68.0 + fall * 64.0)
+            };
+            img.set_pixel(x, y, Color::from_rgba(clamp_u8(r), clamp_u8(g), clamp_u8(b), 255));
         }
     }
     make_texture(&img)
@@ -395,10 +476,10 @@ impl GameTextures {
             grip: generate_grip_texture(),
             vortex: generate_vortex_texture(),
             shield: generate_shield_texture(),
-            runner: generate_chitin_texture((218.0, 88.0, 22.0), 101.0),
-            spitter: generate_chitin_texture((24.0, 174.0, 118.0), 203.0),
-            brute: generate_chitin_texture((176.0, 34.0, 42.0), 307.0),
-            overlord: generate_chitin_texture((142.0, 46.0, 212.0), 409.0),
+            runner: generate_warhammer_runner_texture(),
+            spitter: generate_warhammer_spitter_texture(),
+            brute: generate_warhammer_brute_texture(),
+            overlord: generate_warhammer_overlord_texture(),
         }
     }
 }
@@ -526,6 +607,11 @@ pub struct GameWorld3D {
     pub score: u32,
     pub best_score: u32,
     pub wave: u32,
+    pub in_prep: bool,
+    pub prep_timer: f32,
+    pub has_save: bool,
+    pub in_settings: bool,
+    pub mouse_sens: f32,
     pub kills: u32,
     pub victory: bool,
     pub time_elapsed: f32,
@@ -570,6 +656,11 @@ impl GameWorld3D {
             score: 0,
             best_score: 0,
             wave: 1,
+            in_prep: false,
+            prep_timer: 0.0,
+            has_save: false,
+            in_settings: false,
+            mouse_sens: 1.0,
             kills: 0,
             victory: false,
             time_elapsed: 0.0,
@@ -623,7 +714,7 @@ impl GameWorld3D {
             hp: 100,
             max_hp: 100,
             invuln_timer: 0.0,
-            gold: 60,
+            gold: 80,
             active_weapon: WeaponId::Knife,
             has_pistol: false,
             has_rifle: false,
@@ -631,9 +722,9 @@ impl GameWorld3D {
             pistol_lv: 1,
             rifle_lv: 1,
             ammo_pistol: 12,
-            reserve_pistol: 24,
+            reserve_pistol: 36,
             ammo_rifle: 30,
-            reserve_rifle: 60,
+            reserve_rifle: 90,
             fire_cd: 0.0,
             reload_timer: 0.0,
             reload_duration: 1.0,
@@ -650,14 +741,29 @@ impl GameWorld3D {
         self.score = 0;
         self.kills = 0;
         self.victory = false;
+        self.in_prep = false;
+        self.prep_timer = 0.0;
+        self.has_save = true;
+        self.in_settings = false;
         self.hit_marker_timer = 0.0;
         self.muzzle_flash_timer = 0.0;
         self.begin_wave(1);
         self.set_state(GameState::Playing);
     }
 
+    fn start_next_wave_early(&mut self) {
+        if !self.in_prep || self.wave >= 5 {
+            return;
+        }
+        let bonus = ((self.prep_timer as i32) / 3).clamp(0, 60);
+        self.player.gold += bonus;
+        self.begin_wave(self.wave + 1);
+    }
+
     fn begin_wave(&mut self, wave: u32) {
         self.wave = wave;
+        self.in_prep = false;
+        self.prep_timer = 0.0;
         self.spawn_queue.clear();
         let count = 6 + (wave - 1) * 4;
         for i in 0..count {
@@ -735,8 +841,26 @@ impl GameWorld3D {
     pub fn handle_input(&mut self) {
         match self.state {
             GameState::Title => {
-                if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
-                    self.reset_run();
+                if self.in_settings {
+                    if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
+                        self.mouse_sens = (self.mouse_sens - 0.1).max(0.4);
+                    }
+                    if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
+                        self.mouse_sens = (self.mouse_sens + 0.1).min(2.2);
+                    }
+                    if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::O) {
+                        self.in_settings = false;
+                    }
+                } else {
+                    if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                        self.reset_run();
+                    }
+                    if is_key_pressed(KeyCode::C) && self.has_save {
+                        self.set_state(GameState::Playing);
+                    }
+                    if is_key_pressed(KeyCode::O) {
+                        self.in_settings = true;
+                    }
                 }
             }
             GameState::Playing => {
@@ -748,6 +872,9 @@ impl GameWorld3D {
                 }
                 if is_key_pressed(KeyCode::B) {
                     self.set_state(GameState::Shop);
+                }
+                if is_key_pressed(KeyCode::G) && self.in_prep {
+                    self.start_next_wave_early();
                 }
                 if is_key_pressed(KeyCode::Key1) {
                     self.player.active_weapon = WeaponId::Knife;
@@ -766,13 +893,17 @@ impl GameWorld3D {
                 if is_key_pressed(KeyCode::B) || is_key_pressed(KeyCode::Escape) {
                     self.set_state(GameState::Playing);
                 }
+                if is_key_pressed(KeyCode::G) && self.in_prep {
+                    self.start_next_wave_early();
+                    self.set_state(GameState::Playing);
+                }
                 if is_key_pressed(KeyCode::Key1) {
-                    if !self.player.has_pistol && self.player.gold >= 120 {
-                        self.player.gold -= 120;
+                    if !self.player.has_pistol && self.player.gold >= 140 {
+                        self.player.gold -= 140;
                         self.player.has_pistol = true;
                         self.player.active_weapon = WeaponId::Pistol;
                     } else if self.player.has_pistol && self.player.pistol_lv < 4 {
-                        let cost = 95 + (self.player.pistol_lv - 1) * 55;
+                        let cost = 100 + (self.player.pistol_lv - 1) * 70;
                         if self.player.gold >= cost {
                             self.player.gold -= cost;
                             self.player.pistol_lv += 1;
@@ -781,12 +912,12 @@ impl GameWorld3D {
                     }
                 }
                 if is_key_pressed(KeyCode::Key2) {
-                    if !self.player.has_rifle && self.player.gold >= 260 {
-                        self.player.gold -= 260;
+                    if !self.player.has_rifle && self.player.gold >= 280 {
+                        self.player.gold -= 280;
                         self.player.has_rifle = true;
                         self.player.active_weapon = WeaponId::Rifle;
                     } else if self.player.has_rifle && self.player.rifle_lv < 4 {
-                        let cost = 130 + (self.player.rifle_lv - 1) * 70;
+                        let cost = 140 + (self.player.rifle_lv - 1) * 90;
                         if self.player.gold >= cost {
                             self.player.gold -= cost;
                             self.player.rifle_lv += 1;
@@ -795,37 +926,37 @@ impl GameWorld3D {
                     }
                 }
                 if is_key_pressed(KeyCode::Key3) && self.player.knife_lv < 4 {
-                    let cost = 70 + (self.player.knife_lv - 1) * 50;
+                    let cost = 75 + (self.player.knife_lv - 1) * 55;
                     if self.player.gold >= cost {
                         self.player.gold -= cost;
                         self.player.knife_lv += 1;
                     }
                 }
-                if is_key_pressed(KeyCode::Key4) && self.player.has_pistol && self.player.gold >= 45
+                if is_key_pressed(KeyCode::Key4) && self.player.has_pistol && self.player.gold >= 35
                 {
-                    self.player.gold -= 45;
+                    self.player.gold -= 35;
                     self.player.reserve_pistol += 24;
                 }
-                if is_key_pressed(KeyCode::Key5) && self.player.has_rifle && self.player.gold >= 75
+                if is_key_pressed(KeyCode::Key5) && self.player.has_rifle && self.player.gold >= 60
                 {
-                    self.player.gold -= 75;
+                    self.player.gold -= 60;
                     self.player.reserve_rifle += 60;
                 }
                 if is_key_pressed(KeyCode::Key6) && self.tower.defense_lv < 4 {
-                    let cost = 110 + (self.tower.defense_lv - 1) * 65;
+                    let cost = 130 + (self.tower.defense_lv - 1) * 80;
                     if self.player.gold >= cost {
                         self.player.gold -= cost;
                         self.tower.defense_lv += 1;
-                        self.tower.max_hp += 40;
-                        self.tower.hp = (self.tower.hp + 40).min(self.tower.max_hp);
+                        self.tower.max_hp += 45;
+                        self.tower.hp = (self.tower.hp + 45).min(self.tower.max_hp);
                     }
                 }
                 if is_key_pressed(KeyCode::Key7)
                     && self.tower.hp < self.tower.max_hp
-                    && self.player.gold >= 65
+                    && self.player.gold >= 60
                 {
-                    self.player.gold -= 65;
-                    self.tower.hp = (self.tower.hp + 35).min(self.tower.max_hp);
+                    self.player.gold -= 60;
+                    self.tower.hp = (self.tower.hp + 40).min(self.tower.max_hp);
                 }
             }
             GameState::Paused => {
@@ -873,7 +1004,12 @@ impl GameWorld3D {
 
         self.tower.flash_timer = (self.tower.flash_timer - dt).max(0.0);
 
-        if !self.spawn_queue.is_empty() {
+        if self.in_prep {
+            self.prep_timer = (self.prep_timer - dt).max(0.0);
+            if self.prep_timer <= 0.0 {
+                self.begin_wave(self.wave + 1);
+            }
+        } else if !self.spawn_queue.is_empty() {
             self.spawn_timer -= dt;
             if self.spawn_timer <= 0.0 {
                 let kind = self.spawn_queue.remove(0);
@@ -890,18 +1026,22 @@ impl GameWorld3D {
         self.monsters.retain(|m| m.hp > 0);
         if self.tower.hp <= 0 || self.player.hp <= 0 {
             self.victory = false;
+            self.has_save = false;
             self.best_score = self.best_score.max(self.score);
             self.set_state(GameState::GameOver);
             return;
         }
 
-        if self.monsters.is_empty() && self.spawn_queue.is_empty() {
+        if !self.in_prep && self.monsters.is_empty() && self.spawn_queue.is_empty() {
             if self.wave >= 5 {
                 self.victory = true;
+                self.has_save = false;
                 self.best_score = self.best_score.max(self.score);
                 self.set_state(GameState::GameOver);
             } else {
-                self.begin_wave(self.wave + 1);
+                self.player.gold += 50 + (self.wave as i32) * 40;
+                self.in_prep = true;
+                self.prep_timer = 180.0;
             }
         }
     }
@@ -918,7 +1058,7 @@ impl GameWorld3D {
                 let mut delta = mpos - self.last_mouse;
                 delta.x = delta.x.clamp(-180.0, 180.0);
                 delta.y = delta.y.clamp(-180.0, 180.0);
-                let sens = 0.0028;
+                let sens = 0.0028 * self.mouse_sens;
                 self.player.yaw -= delta.x * sens;
                 self.player.pitch = (self.player.pitch - delta.y * sens).clamp(-1.12, 1.12);
             }
@@ -1895,34 +2035,56 @@ impl GameWorld3D {
 
         match self.state {
             GameState::Title => {
-                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(10, 14, 22, 165));
-                self.draw_ui_text_centered("СТРАЖ БАШНИ 3D", sh * 0.36, 48.0, WHITE);
-                self.draw_ui_text_centered(
-                    "Начните с ножа · покупайте пистолет, автомат и улучшения в магазине [B]",
-                    sh * 0.46,
-                    22.0,
-                    Color::from_rgba(210, 220, 236, 255),
-                );
-                if self.best_score > 0 {
+                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(10, 14, 22, 180));
+                if self.in_settings {
+                    self.draw_ui_text_centered("НАСТРОЙКИ", sh * 0.34, 42.0, WHITE);
                     self.draw_ui_text_centered(
-                        &format!("Лучший счёт: {}", self.best_score),
-                        sh * 0.52,
+                        &format!("Чувствительность мыши: {:.1}x  (Стрелки Влево/Вправо)", self.mouse_sens),
+                        sh * 0.48,
+                        24.0,
+                        SKYBLUE,
+                    );
+                    self.draw_ui_text_centered(
+                        "Нажмите ESC или O, чтобы вернуться в меню",
+                        sh * 0.62,
                         20.0,
                         GOLD,
                     );
+                } else {
+                    self.draw_ui_text_centered("СТРАЖ БАШНИ 3D", sh * 0.30, 48.0, WHITE);
+                    if self.best_score > 0 {
+                        self.draw_ui_text_centered(
+                            &format!("Лучший счёт: {}", self.best_score),
+                            sh * 0.39,
+                            20.0,
+                            GOLD,
+                        );
+                    }
+                    self.draw_ui_text_centered(
+                        "[ENTER]  Создать новую игру",
+                        sh * 0.50,
+                        26.0,
+                        ORANGE,
+                    );
+                    self.draw_ui_text_centered(
+                        if self.has_save { "[C]  Продолжить" } else { "[C]  Продолжить (нет сохранения)" },
+                        sh * 0.58,
+                        22.0,
+                        if self.has_save { GOLD } else { Color::from_rgba(120, 130, 148, 255) },
+                    );
+                    self.draw_ui_text_centered(
+                        "[O]  Настройки",
+                        sh * 0.66,
+                        22.0,
+                        SKYBLUE,
+                    );
+                    self.draw_ui_text_centered(
+                        "WASD Движение · Мышь Обзор · B Магазин · G Старт волны · R Перезарядка",
+                        sh * 0.88,
+                        18.0,
+                        Color::from_rgba(170, 182, 200, 255),
+                    );
                 }
-                self.draw_ui_text_centered(
-                    "Нажмите ENTER или ПРОБЕЛ, чтобы начать оборону",
-                    sh * 0.62,
-                    24.0,
-                    ORANGE,
-                );
-                self.draw_ui_text_centered(
-                    "WASD Движение · Мышь Обзор · ЛКМ Атака · B Магазин · 1/2/3 Оружие · R Перезарядка",
-                    sh * 0.88,
-                    18.0,
-                    Color::from_rgba(170, 182, 200, 255),
-                );
             }
             GameState::Playing => {
                 let cx = sw * 0.5;
@@ -1998,6 +2160,19 @@ impl GameWorld3D {
                 let rw = measure_text(&right, self.font.as_ref(), 20, 1.0).width;
                 self.draw_ui_text(&right, sw - rw - 24.0, 32.0, 20.0, WHITE);
 
+                if self.in_prep {
+                    let secs = self.prep_timer.ceil() as i32;
+                    let mm = (secs / 60).max(0);
+                    let ss = (secs % 60).max(0);
+                    let bonus = (secs / 3).clamp(0, 60);
+                    self.draw_ui_text_centered(
+                        &format!("ВОЛНА {} ЧЕРЕЗ {:02}:{:02}  ·  [G] Начать заранее (+{} зол.)", self.wave + 1, mm, ss, bonus),
+                        40.0,
+                        22.0,
+                        SKYBLUE,
+                    );
+                }
+
                 // Reload progress bar
                 if self.player.reload_timer > 0.0 && self.player.reload_duration > 0.0 {
                     let prog = 1.0 - (self.player.reload_timer / self.player.reload_duration);
@@ -2053,25 +2228,25 @@ impl GameWorld3D {
                 );
 
                 let p_line = if !self.player.has_pistol {
-                    "[1] Купить Пистолет — 120 зол.".to_owned()
+                    "[1] Купить Пистолет — 140 зол.".to_owned()
                 } else if self.player.pistol_lv >= 4 {
                     "[1] Пистолет — Ур.4/4 (МАКС.)".to_owned()
                 } else {
                     format!(
                         "[1] Улучшить Пистолет Ур.{}/4 — {} зол.",
                         self.player.pistol_lv,
-                        95 + (self.player.pistol_lv - 1) * 55
+                        100 + (self.player.pistol_lv - 1) * 70
                     )
                 };
                 let r_line = if !self.player.has_rifle {
-                    "[2] Купить Автомат — 260 зол.".to_owned()
+                    "[2] Купить Автомат — 280 зол.".to_owned()
                 } else if self.player.rifle_lv >= 4 {
                     "[2] Автомат — Ур.4/4 (МАКС.)".to_owned()
                 } else {
                     format!(
                         "[2] Улучшить Автомат Ур.{}/4 — {} зол.",
                         self.player.rifle_lv,
-                        130 + (self.player.rifle_lv - 1) * 70
+                        140 + (self.player.rifle_lv - 1) * 90
                     )
                 };
                 let k_line = if self.player.knife_lv >= 4 {
@@ -2080,7 +2255,7 @@ impl GameWorld3D {
                     format!(
                         "[3] Улучшить Нож Ур.{}/4 — {} зол.",
                         self.player.knife_lv,
-                        70 + (self.player.knife_lv - 1) * 50
+                        75 + (self.player.knife_lv - 1) * 55
                     )
                 };
                 let t_line = if self.tower.defense_lv >= 4 {
@@ -2089,7 +2264,7 @@ impl GameWorld3D {
                     format!(
                         "[6] Защита и турель Башни Ур.{}/4 — {} зол.",
                         self.tower.defense_lv,
-                        110 + (self.tower.defense_lv - 1) * 65
+                        130 + (self.tower.defense_lv - 1) * 80
                     )
                 };
 
@@ -2098,15 +2273,15 @@ impl GameWorld3D {
                     (r_line, WHITE),
                     (k_line, WHITE),
                     (
-                        "[4] Патроны · Пистолет +24 — 45 зол.".to_owned(),
+                        "[4] Патроны · Пистолет +24 — 35 зол.".to_owned(),
                         Color::from_rgba(253, 230, 138, 255),
                     ),
                     (
-                        "[5] Патроны · Автомат +60 — 75 зол.".to_owned(),
+                        "[5] Патроны · Автомат +60 — 60 зол.".to_owned(),
                         Color::from_rgba(253, 230, 138, 255),
                     ),
                     (t_line, SKYBLUE),
-                    ("[7] Ремонт Башни +35 HP — 65 зол.".to_owned(), SKYBLUE),
+                    ("[7] Ремонт Башни +40 HP — 60 зол.".to_owned(), SKYBLUE),
                 ];
 
                 for (i, (text, col)) in lines.iter().enumerate() {
@@ -2114,7 +2289,7 @@ impl GameWorld3D {
                 }
 
                 self.draw_ui_text_centered(
-                    "Нажмите [B] или [ESC], чтобы вернуться в бой",
+                    if self.in_prep { "[G] Начать волну заранее  ·  [B]/[ESC] Вернуться в бой" } else { "Нажмите [B] или [ESC], чтобы вернуться в бой" },
                     py + ph - 32.0,
                     20.0,
                     ORANGE,

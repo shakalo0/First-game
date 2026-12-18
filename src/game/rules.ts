@@ -1,5 +1,6 @@
 import type {
   EffectiveWeaponStats,
+  GameSettings,
   MonsterEntity,
   MonsterKind,
   PlayerFpsState,
@@ -17,15 +18,26 @@ export const PORTAL_POS = { x: 0, z: -21.5 };
 export const TOWER_POS = { x: 0, z: 12.5 };
 export const MAX_WAVES = 5;
 export const MAX_ATTACK_TOKENS = 4;
-export const INITIAL_GOLD = 60;
+
+// Balanced economy & 3-minute intermission between waves
+export const INITIAL_GOLD = 80;
+export const INTERMISSION_SECONDS = 180; // 3:00 between waves
 
 export const MAX_WEAPON_LEVEL = 4;
 export const MAX_TOWER_DEFENSE_LEVEL = 4;
 
-export const SHOP_HEAL_COST = 55;
-export const SHOP_HEAL_AMOUNT = 35;
-export const SHOP_TOWER_COST = 65;
-export const SHOP_TOWER_AMOUNT = 35;
+export const SHOP_HEAL_COST = 50;
+export const SHOP_HEAL_AMOUNT = 40;
+export const SHOP_TOWER_COST = 60;
+export const SHOP_TOWER_AMOUNT = 40;
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  sensitivity: 1.0,
+  fov: 68,
+  volume: 0.75,
+  muted: false,
+  crosshairColor: '#F1EDE4',
+};
 
 export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
   knife: {
@@ -48,40 +60,40 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     id: 'pistol',
     slot: 2,
     name: 'Пистолет',
-    shopCost: 120,
-    damage: 44,
-    cooldown: 0.25,
+    shopCost: 140,
+    damage: 46,
+    cooldown: 0.24,
     range: 46,
     automatic: false,
     magSize: 12,
-    initialReserve: 24,
+    initialReserve: 36,
     ammoPackAmount: 24,
-    ammoPackCost: 45,
-    reloadTime: 0.95,
+    ammoPackCost: 35,
+    reloadTime: 0.92,
     recoilKick: 0.45,
   },
   rifle: {
     id: 'rifle',
     slot: 3,
     name: 'Автомат',
-    shopCost: 260,
-    damage: 30,
-    cooldown: 0.1,
+    shopCost: 280,
+    damage: 32,
+    cooldown: 0.095,
     range: 52,
     automatic: true,
     magSize: 30,
-    initialReserve: 60,
+    initialReserve: 90,
     ammoPackAmount: 60,
-    ammoPackCost: 75,
-    reloadTime: 1.25,
+    ammoPackCost: 60,
+    reloadTime: 1.2,
     recoilKick: 0.32,
   },
 };
 
 const WEAPON_UPGRADE_COSTS: Record<WeaponId, [number, number, number]> = {
-  knife: [70, 120, 180],
-  pistol: [95, 150, 220],
-  rifle: [130, 200, 290],
+  knife: [75, 130, 210],
+  pistol: [100, 170, 260],
+  rifle: [140, 230, 340],
 };
 
 const TOWER_DEFENSE_TIERS: TowerDefenseStats[] = [
@@ -95,31 +107,49 @@ const TOWER_DEFENSE_TIERS: TowerDefenseStats[] = [
   },
   {
     level: 2,
-    maxHp: 140,
+    maxHp: 145,
     armorReduction: 0.15,
-    turretDamage: 22,
-    turretCooldown: 1.8,
-    turretRange: 14,
+    turretDamage: 24,
+    turretCooldown: 1.75,
+    turretRange: 14.5,
   },
   {
     level: 3,
-    maxHp: 180,
+    maxHp: 195,
     armorReduction: 0.28,
-    turretDamage: 32,
-    turretCooldown: 1.3,
-    turretRange: 17,
+    turretDamage: 36,
+    turretCooldown: 1.25,
+    turretRange: 17.5,
   },
   {
     level: 4,
-    maxHp: 220,
-    armorReduction: 0.4,
-    turretDamage: 44,
-    turretCooldown: 0.95,
-    turretRange: 20,
+    maxHp: 250,
+    armorReduction: 0.42,
+    turretDamage: 50,
+    turretCooldown: 0.92,
+    turretRange: 21,
   },
 ];
 
-const TOWER_DEFENSE_COSTS: [number, number, number] = [110, 170, 240];
+const TOWER_DEFENSE_COSTS: [number, number, number] = [130, 210, 310];
+
+export function formatTimerMMSS(totalSeconds: number): string {
+  const sec = Math.max(0, Math.ceil(totalSeconds));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function calculateWaveClearBonus(wave: number): number {
+  const w = Math.max(1, Math.floor(wave));
+  return 50 + w * 40; // W1: 90, W2: 130, W3: 170, W4: 210, W5: 250
+}
+
+export function calculateEarlyWaveBonus(remainingSeconds: number): number {
+  const sec = Math.max(0, Math.floor(remainingSeconds));
+  if (sec < 3) return 0;
+  return Math.min(60, Math.floor(sec / 3));
+}
 
 export function getEffectiveWeaponStats(weapon: WeaponId, level: number): EffectiveWeaponStats {
   const spec = WEAPON_SPECS[weapon];
@@ -127,9 +157,9 @@ export function getEffectiveWeaponStats(weapon: WeaponId, level: number): Effect
   const bonusSteps = lv - 1;
   return {
     level: lv,
-    damage: Math.round(spec.damage * (1 + bonusSteps * 0.25)),
+    damage: Math.round(spec.damage * (1 + bonusSteps * 0.26)),
     cooldown: Number((spec.cooldown * Math.pow(0.92, bonusSteps)).toFixed(3)),
-    range: weapon === 'knife' ? Number((spec.range + bonusSteps * 0.25).toFixed(2)) : spec.range,
+    range: weapon === 'knife' ? Number((spec.range + bonusSteps * 0.28).toFixed(2)) : spec.range,
     magSize:
       spec.magSize === 0
         ? 0
@@ -178,7 +208,7 @@ export const MONSTER_BASES: Record<MonsterKind, MonsterArchetypeBase> = {
     attackRange: 1.9,
     telegraphDuration: 0.35,
     score: 100,
-    gold: 25,
+    gold: 28,
   },
   spitter: {
     hp: 54,
@@ -188,7 +218,7 @@ export const MONSTER_BASES: Record<MonsterKind, MonsterArchetypeBase> = {
     attackRange: 13.5,
     telegraphDuration: 0.55,
     score: 160,
-    gold: 40,
+    gold: 46,
   },
   brute: {
     hp: 165,
@@ -198,17 +228,17 @@ export const MONSTER_BASES: Record<MonsterKind, MonsterArchetypeBase> = {
     attackRange: 2.4,
     telegraphDuration: 0.65,
     score: 280,
-    gold: 75,
+    gold: 88,
   },
   overlord: {
-    hp: 620,
+    hp: 640,
     speed: 2.0,
     damage: 26,
     radius: 1.65,
     attackRange: 15.0,
     telegraphDuration: 0.65,
     score: 1500,
-    gold: 300,
+    gold: 450,
   },
 };
 
@@ -589,15 +619,15 @@ export function calculateKillGold(kind: MonsterKind, wave: number): number {
 export function getWaveTitle(wave: number): string {
   switch (wave) {
     case 1:
-      return 'Волна 1 · Разлом открыт';
+      return 'Волна 1 · Кровопускатели Варпа';
     case 2:
-      return 'Волна 2 · Натиск Бездны';
+      return 'Волна 2 · Чумные стрелки Нургла';
     case 3:
-      return 'Волна 3 · Прорыв Титанов';
+      return 'Волна 3 · Штурмовики Хаоса';
     case 4:
-      return 'Волна 4 · Ярость Бездны';
+      return 'Волна 4 · Натиск Неделимого';
     case 5:
-      return 'Финал · Владыка Портала';
+      return 'Финал · Лорд Портала';
     default:
       return `Волна ${wave}`;
   }
