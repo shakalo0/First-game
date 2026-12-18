@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
+import { IntroCutsceneOverlay } from './components/IntroCutsceneOverlay';
 import { RustCodeModal } from './components/RustCodeModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
@@ -94,6 +95,7 @@ const INITIAL_HUD: HudSnapshot = {
   bannerText: null,
   pointerLocked: false,
   hitMarkerActive: false,
+  cutsceneProgress: 0,
 };
 
 export default function App() {
@@ -160,14 +162,30 @@ export default function App() {
     engineRef.current?.applySettings(next);
   }, []);
 
-  const handleStart = useCallback(() => {
+  const handleStart = useCallback((withCutscene = false) => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     setRustModalOpen(false);
     setSettingsOpen(false);
-    engineRef.current?.startNewGame();
+    engineRef.current?.startNewGame({ withCutscene });
     setSavedRun(GameEngine3D.loadSavedRun());
+    engineRef.current?.focusCanvas();
+  }, []);
+
+  const handleNewGameFromTitle = useCallback(() => {
+    handleStart(true);
+  }, [handleStart]);
+
+  const handleRestart = useCallback(() => {
+    handleStart(false);
+  }, [handleStart]);
+
+  const handleSkipCutscene = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    engineRef.current?.skipCutscene();
     engineRef.current?.focusCanvas();
   }, []);
 
@@ -268,7 +286,7 @@ export default function App() {
           return;
         }
         e.preventDefault();
-        handleStart();
+        handleStart(gameStateRef.current === 'title');
       }
     };
 
@@ -299,10 +317,18 @@ export default function App() {
         <TitleOverlay
           bestScore={hud.bestScore}
           savedRun={savedRun}
-          onNewGame={handleStart}
+          onNewGame={handleNewGameFromTitle}
           onContinue={handleContinue}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenRustCode={() => setRustModalOpen(true)}
+        />
+      )}
+
+      {/* Opening Cinematic Cutscene */}
+      {gameState === 'cutscene' && (
+        <IntroCutsceneOverlay
+          progress={hud.cutsceneProgress}
+          onSkip={handleSkipCutscene}
         />
       )}
 
@@ -316,7 +342,7 @@ export default function App() {
           onTogglePause={handleTogglePause}
           onOpenShop={handleOpenShop}
           onStartNextWaveEarly={handleStartNextWaveEarly}
-          onRestart={handleStart}
+          onRestart={handleRestart}
           onSelectWeapon={handleSelectWeapon}
         />
       )}
@@ -335,7 +361,7 @@ export default function App() {
         state={gameState}
         summary={runSummary}
         onResume={handleResume}
-        onRestart={handleStart}
+        onRestart={handleRestart}
         onOpenSettings={() => setSettingsOpen(true)}
         onBackToTitle={handleBackToTitle}
         onOpenRustCode={() => setRustModalOpen(true)}

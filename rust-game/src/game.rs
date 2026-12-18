@@ -1,12 +1,44 @@
 use macroquad::prelude::*;
 
+const EYE_HEIGHT: f32 = 1.75;
+const CUTSCENE_DURATION: f32 = 6.2;
+
+// Embedded studio PNG assets (decoded natively by macroquad 0.4 — zero extra crates needed)
+const FLAGSTONE_PNG: &[u8] = include_bytes!("../assets/flagstone.png");
+const MASONRY_PNG: &[u8] = include_bytes!("../assets/masonry.png");
+const VOLCANIC_PNG: &[u8] = include_bytes!("../assets/volcanic.png");
+const SHOP_PISTOL_PNG: &[u8] = include_bytes!("../assets/shop_pistol.png");
+const SHOP_RIFLE_PNG: &[u8] = include_bytes!("../assets/shop_rifle.png");
+const SHOP_TOWER_PNG: &[u8] = include_bytes!("../assets/shop_tower.png");
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum GameState {
     Title,
+    Cutscene,
     Playing,
     Paused,
     Shop,
     GameOver,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShopTab {
+    All,
+    Weapons,
+    Upgrades,
+    Defense,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShopAction {
+    BuyOrUpgradePistol,
+    BuyOrUpgradeRifle,
+    UpgradeKnife,
+    AmmoPistol,
+    AmmoRifle,
+    UpgradeTowerDefense,
+    HealPlayer,
+    RepairTower,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -121,6 +153,7 @@ struct GameTextures {
     floor: Texture2D,
     lane: Texture2D,
     masonry: Texture2D,
+    volcanic: Texture2D,
     metal: Texture2D,
     brass: Texture2D,
     grip: Texture2D,
@@ -130,11 +163,57 @@ struct GameTextures {
     spitter: Texture2D,
     brute: Texture2D,
     overlord: Texture2D,
+    shop_pistol: Texture2D,
+    shop_rifle: Texture2D,
+    shop_tower: Texture2D,
 }
 
 fn hash_noise(x: f32, y: f32, seed: f32) -> f32 {
     let n = (x * 127.1 + y * 311.7 + seed * 74.7).sin() * 43_758.545;
     n - n.floor()
+}
+
+fn clamp_u8(v: f32) -> u8 {
+    v.clamp(0.0, 255.0) as u8
+}
+
+fn clamp01(v: f32) -> f32 {
+    v.clamp(0.0, 1.0)
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = clamp01((x - edge0) / (edge1 - edge0));
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn lerp_color(a: Color, b: Color, t: f32) -> Color {
+    let k = clamp01(t);
+    Color::new(
+        a.r + (b.r - a.r) * k,
+        a.g + (b.g - a.g) * k,
+        a.b + (b.b - a.b) * k,
+        a.a + (b.a - a.a) * k,
+    )
+}
+
+fn catmull_rom_vec3(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1)
+        + (-p0 + p2) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+}
+
+fn sample_path(pts: &[Vec3; 4], t: f32) -> Vec3 {
+    let u = clamp01(t) * 3.0;
+    let seg = (u.floor() as usize).min(2);
+    let local = (u - seg as f32).clamp(0.0, 1.0);
+    let i0 = seg.saturating_sub(1);
+    let i1 = seg;
+    let i2 = (seg + 1).min(3);
+    let i3 = (seg + 2).min(3);
+    catmull_rom_vec3(pts[i0], pts[i1], pts[i2], pts[i3], local)
 }
 
 fn make_texture(img: &Image) -> Texture2D {
@@ -143,74 +222,35 @@ fn make_texture(img: &Image) -> Texture2D {
     tex
 }
 
-fn clamp_u8(v: f32) -> u8 {
-    v.clamp(0.0, 255.0) as u8
-}
-
-fn generate_flagstone_texture() -> Texture2D {
-    let size: u16 = 256;
-    let mut img = Image::gen_image_color(size, size, Color::from_rgba(52, 58, 72, 255));
-    let tile_w = 64u32;
-    let tile_h = 64u32;
-
-    for y in 0..size as u32 {
-        let row = y / tile_h;
-        let ly = y % tile_h;
-        let offset = if row % 2 == 1 { tile_w / 2 } else { 0 };
-        for x in 0..size as u32 {
-            let sx = (x + offset) % size as u32;
-            let col = sx / tile_w;
-            let lx = sx % tile_w;
-
-            let edge_dist = lx.min(tile_w - 1 - lx).min(ly.min(tile_h - 1 - ly));
-            let stone_var = hash_noise(col as f32, row as f32, 11.0);
-            let coarse = (hash_noise((x / 8) as f32, (y / 8) as f32, 5.0) - 0.5) * 14.0;
-            let fine = (hash_noise((x / 2) as f32, (y / 2) as f32, 29.0) - 0.5) * 6.0;
-
-            let mut r = 64.0 + stone_var * 20.0 + coarse + fine;
-            let mut g = 70.0 + stone_var * 22.0 + coarse + fine;
-            let mut b = 86.0 + stone_var * 26.0 + coarse + fine;
-
-            if edge_dist <= 2 {
-                r *= 0.52;
-                g *= 0.54;
-                b *= 0.58;
-            } else if edge_dist <= 5 {
-                let rim = if lx <= 5 || ly <= 5 { 1.09 } else { 0.90 };
-                r *= rim;
-                g *= rim;
-                b *= rim;
-            }
-
-            img.set_pixel(x, y, Color::from_rgba(clamp_u8(r), clamp_u8(g), clamp_u8(b), 255));
-        }
-    }
-    make_texture(&img)
+fn load_embedded_png(bytes: &[u8]) -> Texture2D {
+    let tex = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
+    tex.set_filter(FilterMode::Linear);
+    tex
 }
 
 fn generate_lane_texture() -> Texture2D {
     let size: u16 = 256;
-    let mut img = Image::gen_image_color(size, size, Color::from_rgba(46, 52, 66, 255));
+    let mut img = Image::gen_image_color(size, size, Color::from_rgba(40, 46, 58, 255));
     for y in 0..size as u32 {
         let ly = y % 64;
         for x in 0..size as u32 {
             let border = x < 14 || x > (size as u32 - 15);
-            let curb_line = (x >= 14 && x < 18) || (x <= size as u32 - 15 && x > size as u32 - 19);
+            let curb_line = (x >= 14 && x < 19) || (x <= size as u32 - 15 && x > size as u32 - 20);
             let center_seam = x >= 126 && x <= 129;
             let cross = ly < 3;
-            let coarse = (hash_noise((x / 8) as f32, (y / 8) as f32, 43.0) - 0.5) * 10.0;
-            let fine = (hash_noise((x / 2) as f32, (y / 2) as f32, 47.0) - 0.5) * 4.0;
+            let coarse = (hash_noise((x / 8) as f32, (y / 8) as f32, 43.0) - 0.5) * 12.0;
+            let fine = (hash_noise((x / 2) as f32, (y / 2) as f32, 47.0) - 0.5) * 5.0;
             let (mut r, mut g, mut b) = if border {
-                (148.0, 108.0, 56.0)
+                (176.0, 128.0, 58.0)
             } else if curb_line {
-                (34.0, 38.0, 48.0)
+                (26.0, 30.0, 40.0)
             } else {
-                (54.0, 62.0, 78.0)
+                (48.0, 55.0, 70.0)
             };
             if (cross || center_seam) && !border {
-                r *= 0.72;
-                g *= 0.73;
-                b *= 0.76;
+                r *= 0.68;
+                g *= 0.70;
+                b *= 0.74;
             }
             img.set_pixel(
                 x,
@@ -227,49 +267,6 @@ fn generate_lane_texture() -> Texture2D {
     make_texture(&img)
 }
 
-fn generate_masonry_texture() -> Texture2D {
-    let size: u16 = 256;
-    let mut img = Image::gen_image_color(size, size, Color::from_rgba(88, 96, 110, 255));
-    let bw = 64u32;
-    let bh = 32u32;
-
-    for y in 0..size as u32 {
-        let row = y / bh;
-        let ly = y % bh;
-        let offset = if row % 2 == 1 { bw / 2 } else { 0 };
-        for x in 0..size as u32 {
-            let sx = (x + offset) % size as u32;
-            let col = sx / bw;
-            let lx = sx % bw;
-            let seam = lx <= 1 || ly <= 1;
-            let brick_t = hash_noise(col as f32, row as f32, 71.0);
-            let coarse = (hash_noise((x / 6) as f32, (y / 6) as f32, 13.0) - 0.5) * 14.0;
-            let fine = (hash_noise((x / 2) as f32, (y / 2) as f32, 17.0) - 0.5) * 6.0;
-
-            let mut r = 88.0 + brick_t * 28.0 + coarse + fine;
-            let mut g = 94.0 + brick_t * 26.0 + coarse + fine;
-            let mut b = 110.0 + brick_t * 26.0 + coarse + fine;
-
-            if seam {
-                r *= 0.44;
-                g *= 0.46;
-                b *= 0.52;
-            } else if ly == 2 || lx == 2 {
-                r *= 1.12;
-                g *= 1.12;
-                b *= 1.12;
-            } else if ly == bh - 1 || lx == bw - 1 {
-                r *= 0.84;
-                g *= 0.84;
-                b *= 0.86;
-            }
-
-            img.set_pixel(x, y, Color::from_rgba(clamp_u8(r), clamp_u8(g), clamp_u8(b), 255));
-        }
-    }
-    make_texture(&img)
-}
-
 fn generate_metal_texture(base: (f32, f32, f32), seed: f32) -> Texture2D {
     let size: u16 = 128;
     let mut img = Image::gen_image_color(size, size, WHITE);
@@ -280,7 +277,7 @@ fn generate_metal_texture(base: (f32, f32, f32), seed: f32) -> Texture2D {
             let fx = x as f32 / size as f32;
             let panel_edge = x < 3 || x >= size as u32 - 3 || y < 3 || y >= size as u32 - 3;
             let soft = (hash_noise((x / 8) as f32, (y / 8) as f32, seed) - 0.5) * 12.0;
-            let sheen = ((fx * 3.14159).sin()) * 8.0;
+            let sheen = (fx * std::f32::consts::PI).sin() * 10.0;
             let edge_delta = if panel_edge { -22.0 } else { 0.0 };
             let rx = (x as f32 - 14.0).abs().min((x as f32 - 114.0).abs());
             let ry = (y as f32 - 14.0).abs().min((y as f32 - 114.0).abs());
@@ -382,7 +379,6 @@ fn generate_shield_texture() -> Texture2D {
 }
 
 fn generate_warhammer_runner_texture() -> Texture2D {
-    // Khorne Bloodletter: bold smooth crimson daemonplate with burnished brass trim & ember crest
     let size: u16 = 256;
     let mut img = Image::gen_image_color(size, size, WHITE);
     let c = size as f32 * 0.5;
@@ -399,7 +395,6 @@ fn generate_warhammer_runner_texture() -> Texture2D {
                 || (y >= 12 && y < 20)
                 || (y < size as u32 - 12 && y >= size as u32 - 20);
             let mottle = (hash_noise((x / 16) as f32, (y / 16) as f32, 101.0) - 0.5) * 18.0;
-            // Bold Khorne diamond chevron emblem in center
             let chev = ((fx - 0.5).abs() * 1.4 + (fy - 0.48).abs()).clamp(0.0, 1.0);
             let emblem = chev < 0.24 && chev > 0.14;
             let core_glow = (1.0 - chev / 0.14).max(0.0);
@@ -425,7 +420,6 @@ fn generate_warhammer_runner_texture() -> Texture2D {
 }
 
 fn generate_warhammer_spitter_texture() -> Texture2D {
-    // Nurgle Plaguebearer: clean mottled olive carapace with large shaded chartreuse pustules
     let size: u16 = 256;
     let mut img = Image::gen_image_color(size, size, WHITE);
     let pustules: [(f32, f32, f32); 7] = [
@@ -478,7 +472,6 @@ fn generate_warhammer_spitter_texture() -> Texture2D {
 }
 
 fn generate_warhammer_brute_texture() -> Texture2D {
-    // Chaos Juggernaut: split crimson & dark gunmetal ceramite with bold brass trim & hazard stripes
     let size: u16 = 256;
     let mut img = Image::gen_image_color(size, size, WHITE);
     for y in 0..size as u32 {
@@ -514,7 +507,6 @@ fn generate_warhammer_brute_texture() -> Texture2D {
 }
 
 fn generate_warhammer_overlord_texture() -> Texture2D {
-    // Daemon Prince: deep obsidian-violet armor with crisp gold/magenta 8-pointed Chaos star
     let size: u16 = 256;
     let mut img = Image::gen_image_color(size, size, WHITE);
     let c = size as f32 * 0.5;
@@ -525,7 +517,7 @@ fn generate_warhammer_overlord_texture() -> Texture2D {
             let dy = y as f32 - c;
             let rad = (dx * dx + dy * dy).sqrt();
             let ang = dy.atan2(dx);
-            let star_ray = ((ang * 4.0).sin()).abs() < 0.14 && rad > 16.0 && rad < 98.0;
+            let star_ray = (ang * 4.0).sin().abs() < 0.14 && rad > 16.0 && rad < 98.0;
             let outer_ring = (rad - 88.0).abs() < 6.0;
             let inner_ring = (rad - 48.0).abs() < 5.0;
             let core = rad < 20.0;
@@ -556,9 +548,10 @@ fn generate_warhammer_overlord_texture() -> Texture2D {
 impl GameTextures {
     fn new() -> Self {
         Self {
-            floor: generate_flagstone_texture(),
+            floor: load_embedded_png(FLAGSTONE_PNG),
             lane: generate_lane_texture(),
-            masonry: generate_masonry_texture(),
+            masonry: load_embedded_png(MASONRY_PNG),
+            volcanic: load_embedded_png(VOLCANIC_PNG),
             metal: generate_metal_texture((122.0, 134.0, 152.0), 19.0),
             brass: generate_metal_texture((218.0, 162.0, 56.0), 37.0),
             grip: generate_grip_texture(),
@@ -568,26 +561,144 @@ impl GameTextures {
             spitter: generate_warhammer_spitter_texture(),
             brute: generate_warhammer_brute_texture(),
             overlord: generate_warhammer_overlord_texture(),
+            shop_pistol: load_embedded_png(SHOP_PISTOL_PNG),
+            shop_rifle: load_embedded_png(SHOP_RIFLE_PNG),
+            shop_tower: load_embedded_png(SHOP_TOWER_PNG),
         }
     }
 }
 
-fn draw_tiled_ground_quad(
+// Explicit 0..1 per-cell tiled ground mesh so seamless tiling works on EVERY GPU driver
+// regardless of default TextureWrap mode.
+fn draw_tiled_ground_grid(
     center: Vec3,
     half_w: f32,
     half_d: f32,
-    u_repeat: f32,
-    v_repeat: f32,
+    cols: usize,
+    rows: usize,
     texture: &Texture2D,
     color: Color,
 ) {
-    let vertices = vec![
-        Vertex::new(center.x - half_w, center.y, center.z - half_d, 0.0, 0.0, color),
-        Vertex::new(center.x + half_w, center.y, center.z - half_d, u_repeat, 0.0, color),
-        Vertex::new(center.x + half_w, center.y, center.z + half_d, u_repeat, v_repeat, color),
-        Vertex::new(center.x - half_w, center.y, center.z + half_d, 0.0, v_repeat, color),
+    let min_x = center.x - half_w;
+    let min_z = center.z - half_d;
+    let cell_w = (half_w * 2.0) / cols as f32;
+    let cell_d = (half_d * 2.0) / rows as f32;
+
+    let mut vertices = Vec::with_capacity(cols * rows * 4);
+    let mut indices = Vec::with_capacity(cols * rows * 6);
+
+    for r in 0..rows {
+        let z0 = min_z + r as f32 * cell_d;
+        let z1 = z0 + cell_d;
+        for c in 0..cols {
+            let x0 = min_x + c as f32 * cell_w;
+            let x1 = x0 + cell_w;
+            let base = vertices.len() as u16;
+            vertices.push(Vertex::new(x0, center.y, z0, 0.0, 0.0, color));
+            vertices.push(Vertex::new(x1, center.y, z0, 1.0, 0.0, color));
+            vertices.push(Vertex::new(x1, center.y, z1, 1.0, 1.0, color));
+            vertices.push(Vertex::new(x0, center.y, z1, 0.0, 1.0, color));
+            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+    draw_mesh(&Mesh {
+        vertices,
+        indices,
+        texture: Some(texture.clone()),
+    });
+}
+
+fn push_tiled_quad(
+    vertices: &mut Vec<Vertex>,
+    indices: &mut Vec<u16>,
+    p0: Vec3,
+    p1: Vec3,
+    p2: Vec3,
+    p3: Vec3,
+    cols: usize,
+    rows: usize,
+    color: Color,
+) {
+    for r in 0..rows {
+        let v0 = r as f32 / rows as f32;
+        let v1 = (r + 1) as f32 / rows as f32;
+        let l0 = p0.lerp(p3, v0);
+        let l1 = p0.lerp(p3, v1);
+        let r0 = p1.lerp(p2, v0);
+        let r1 = p1.lerp(p2, v1);
+        for c in 0..cols {
+            let u0 = c as f32 / cols as f32;
+            let u1 = (c + 1) as f32 / cols as f32;
+            let a = l0.lerp(r0, u0);
+            let b = l0.lerp(r0, u1);
+            let d = l1.lerp(r1, u1);
+            let e = l1.lerp(r1, u0);
+            let base = vertices.len() as u16;
+            vertices.push(Vertex::new2(a, vec2(0.0, 1.0), color));
+            vertices.push(Vertex::new2(b, vec2(1.0, 1.0), color));
+            vertices.push(Vertex::new2(d, vec2(1.0, 0.0), color));
+            vertices.push(Vertex::new2(e, vec2(0.0, 0.0), color));
+            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+}
+
+fn draw_tiled_box(
+    center: Vec3,
+    size: Vec3,
+    tile_size: f32,
+    texture: &Texture2D,
+    color: Color,
+) {
+    let hx = size.x * 0.5;
+    let hy = size.y * 0.5;
+    let hz = size.z * 0.5;
+    let corners = [
+        center + vec3(-hx, -hy, -hz), // 0
+        center + vec3(hx, -hy, -hz),  // 1
+        center + vec3(hx, hy, -hz),   // 2
+        center + vec3(-hx, hy, -hz),  // 3
+        center + vec3(-hx, -hy, hz),  // 4
+        center + vec3(hx, -hy, hz),   // 5
+        center + vec3(hx, hy, hz),    // 6
+        center + vec3(-hx, hy, hz),   // 7
     ];
-    let indices = vec![0, 1, 2, 0, 2, 3];
+
+    let cx = ((size.x / tile_size).round().max(1.0) as usize).min(10);
+    let cy = ((size.y / tile_size).round().max(1.0) as usize).min(8);
+    let cz = ((size.z / tile_size).round().max(1.0) as usize).min(10);
+
+    let faces: [([usize; 4], f32, usize, usize); 6] = [
+        ([0, 1, 2, 3], 0.86, cx, cy), // front (-Z)
+        ([5, 4, 7, 6], 0.94, cx, cy), // back (+Z)
+        ([4, 0, 3, 7], 0.80, cz, cy), // left (-X)
+        ([1, 5, 6, 2], 1.00, cz, cy), // right (+X)
+        ([3, 2, 6, 7], 1.06, cx, cz), // top (+Y)
+        ([4, 5, 1, 0], 0.65, cx, cz), // bottom (-Y)
+    ];
+
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for (idx, shade, uc, vc) in faces {
+        let fc = Color::new(
+            (color.r * shade).min(1.0),
+            (color.g * shade).min(1.0),
+            (color.b * shade).min(1.0),
+            color.a,
+        );
+        push_tiled_quad(
+            &mut vertices,
+            &mut indices,
+            corners[idx[0]],
+            corners[idx[1]],
+            corners[idx[2]],
+            corners[idx[3]],
+            uc,
+            vc,
+            fc,
+        );
+    }
+
     draw_mesh(&Mesh {
         vertices,
         indices,
@@ -604,7 +715,12 @@ fn draw_rotated_disc_z(
 ) {
     let c = angle_z.cos();
     let s = angle_z.sin();
-    let corners = [(-1.0f32, -1.0f32, 0.0, 1.0), (1.0, -1.0, 1.0, 1.0), (1.0, 1.0, 1.0, 0.0), (-1.0, 1.0, 0.0, 0.0)];
+    let corners = [
+        (-1.0f32, -1.0f32, 0.0, 1.0),
+        (1.0, -1.0, 1.0, 1.0),
+        (1.0, 1.0, 1.0, 0.0),
+        (-1.0, 1.0, 0.0, 0.0),
+    ];
     let mut vertices = Vec::with_capacity(4);
     for (lx, ly, u, v) in corners {
         let rx = (lx * c - ly * s) * radius;
@@ -633,23 +749,23 @@ fn draw_oriented_box(
     let ez = axis_z * half_size.z;
 
     let corners = [
-        center - ex - ey - ez, // 0
-        center + ex - ey - ez, // 1
-        center + ex + ey - ez, // 2
-        center - ex + ey - ez, // 3
-        center - ex - ey + ez, // 4
-        center + ex - ey + ez, // 5
-        center + ex + ey + ez, // 6
-        center - ex + ey + ez, // 7
+        center - ex - ey - ez,
+        center + ex - ey - ez,
+        center + ex + ey - ez,
+        center - ex + ey - ez,
+        center - ex - ey + ez,
+        center + ex - ey + ez,
+        center + ex + ey + ez,
+        center - ex + ey + ez,
     ];
 
     let faces: [([usize; 4], f32); 6] = [
-        ([0, 1, 2, 3], 0.85), // front (-Z)
-        ([5, 4, 7, 6], 0.92), // back (+Z)
-        ([4, 0, 3, 7], 0.78), // left (-X)
-        ([1, 5, 6, 2], 1.00), // right (+X)
-        ([3, 2, 6, 7], 1.05), // top (+Y)
-        ([4, 5, 1, 0], 0.65), // bottom (-Y)
+        ([0, 1, 2, 3], 0.85),
+        ([5, 4, 7, 6], 0.92),
+        ([4, 0, 3, 7], 0.78),
+        ([1, 5, 6, 2], 1.00),
+        ([3, 2, 6, 7], 1.05),
+        ([4, 5, 1, 0], 0.65),
     ];
 
     let mut vertices = Vec::with_capacity(24);
@@ -676,127 +792,314 @@ fn draw_oriented_box(
     });
 }
 
-fn draw_tiled_box(
-    center: Vec3,
-    size: Vec3,
-    tile_size: f32,
-    texture: &Texture2D,
-    color: Color,
-) {
-    let hx = size.x * 0.5;
-    let hy = size.y * 0.5;
-    let hz = size.z * 0.5;
-    let corners = [
-        center + vec3(-hx, -hy, -hz), // 0
-        center + vec3(hx, -hy, -hz),  // 1
-        center + vec3(hx, hy, -hz),   // 2
-        center + vec3(-hx, hy, -hz),  // 3
-        center + vec3(-hx, -hy, hz),  // 4
-        center + vec3(hx, -hy, hz),   // 5
-        center + vec3(hx, hy, hz),    // 6
-        center + vec3(-hx, hy, hz),   // 7
-    ];
+fn draw_horizontal_gradient(x: f32, y: f32, w: f32, h: f32, left: Color, right: Color, steps: usize) {
+    let sw = w / steps as f32;
+    for i in 0..steps {
+        let t = (i as f32 + 0.5) / steps as f32;
+        draw_rectangle(x + i as f32 * sw, y, sw + 1.0, h, lerp_color(left, right, t));
+    }
+}
 
-    let ux = (size.x / tile_size).max(0.5);
-    let uy = (size.y / tile_size).max(0.5);
-    let uz = (size.z / tile_size).max(0.5);
+fn draw_vertical_gradient(x: f32, y: f32, w: f32, h: f32, top: Color, bottom: Color, steps: usize) {
+    let sh = h / steps as f32;
+    for i in 0..steps {
+        let t = (i as f32 + 0.5) / steps as f32;
+        draw_rectangle(x, y + i as f32 * sh, w, sh + 1.0, lerp_color(top, bottom, t));
+    }
+}
 
-    let faces: [([usize; 4], f32, f32, f32); 6] = [
-        ([0, 1, 2, 3], 0.86, ux, uy), // front (-Z)
-        ([5, 4, 7, 6], 0.94, ux, uy), // back (+Z)
-        ([4, 0, 3, 7], 0.80, uz, uy), // left (-X)
-        ([1, 5, 6, 2], 1.00, uz, uy), // right (+X)
-        ([3, 2, 6, 7], 1.06, ux, uz), // top (+Y)
-        ([4, 5, 1, 0], 0.65, ux, uz), // bottom (-Y)
-    ];
+fn draw_bastion_crest(cx: f32, cy: f32, radius: f32) {
+    draw_poly(cx, cy, 6, radius, 90.0, Color::from_rgba(18, 22, 32, 255));
+    draw_poly_lines(cx, cy, 6, radius, 90.0, 2.5, Color::from_rgba(200, 150, 62, 255));
+    draw_poly_lines(cx, cy, 6, radius * 0.84, 90.0, 1.0, Color::from_rgba(200, 150, 62, 115));
+    draw_circle_lines(cx, cy, radius * 0.48, 2.5, Color::from_rgba(192, 38, 211, 225));
+    // Stylized bastion tower inside emblem
+    let tw = radius * 0.34;
+    let th = radius * 0.52;
+    draw_rectangle(cx - tw * 0.5, cy - th * 0.15, tw, th * 0.8, Color::from_rgba(51, 65, 85, 255));
+    draw_triangle(
+        vec2(cx - tw * 0.65, cy - th * 0.15),
+        vec2(cx, cy - th * 0.72),
+        vec2(cx + tw * 0.65, cy - th * 0.15),
+        Color::from_rgba(185, 28, 28, 255),
+    );
+    draw_circle(cx, cy - th * 0.04, radius * 0.11, Color::from_rgba(56, 189, 248, 255));
+}
 
-    let mut vertices = Vec::with_capacity(24);
-    let mut indices = Vec::with_capacity(36);
-    for (face_idx, (idx, shade, u_rep, v_rep)) in faces.iter().enumerate() {
-        let fc = Color::new(
-            (color.r * shade).min(1.0),
-            (color.g * shade).min(1.0),
-            (color.b * shade).min(1.0),
-            color.a,
-        );
-        let base = (face_idx * 4) as u16;
-        vertices.push(Vertex::new2(corners[idx[0]], vec2(0.0, *v_rep), fc));
-        vertices.push(Vertex::new2(corners[idx[1]], vec2(*u_rep, *v_rep), fc));
-        vertices.push(Vertex::new2(corners[idx[2]], vec2(*u_rep, 0.0), fc));
-        vertices.push(Vertex::new2(corners[idx[3]], vec2(0.0, 0.0), fc));
-        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+fn draw_knife_emblem(cx: f32, cy: f32) {
+    // Handle
+    draw_rectangle(cx - 56.0, cy - 8.0, 36.0, 16.0, Color::from_rgba(31, 41, 55, 255));
+    draw_rectangle_lines(cx - 56.0, cy - 8.0, 36.0, 16.0, 1.5, Color::from_rgba(71, 85, 105, 255));
+    // Brass guard
+    draw_rectangle(cx - 20.0, cy - 17.0, 9.0, 34.0, Color::from_rgba(200, 150, 62, 255));
+    // Steel blade
+    draw_rectangle(cx - 11.0, cy - 10.0, 56.0, 20.0, Color::from_rgba(180, 194, 214, 255));
+    draw_triangle(
+        vec2(cx + 45.0, cy - 10.0),
+        vec2(cx + 66.0, cy),
+        vec2(cx + 45.0, cy + 10.0),
+        Color::from_rgba(226, 232, 240, 255),
+    );
+    draw_line(cx - 8.0, cy, cx + 44.0, cy, 2.0, Color::from_rgba(71, 85, 105, 140));
+}
+
+fn draw_level_pips(x: f32, y: f32, w: f32, level: u32, max: u32, active_col: Color) {
+    let gap = 5.0;
+    let seg_w = (w - gap * (max as f32 - 1.0)) / max as f32;
+    for i in 0..max {
+        let col = if i < level {
+            active_col
+        } else {
+            Color::from_rgba(34, 40, 54, 255)
+        };
+        draw_rectangle(x + i as f32 * (seg_w + gap), y, seg_w, 6.0, col);
+    }
+}
+
+fn draw_texture_covered(tex: &Texture2D, rect: Rect, tint: Color) {
+    draw_texture_ex(
+        tex,
+        rect.x,
+        rect.y,
+        tint,
+        DrawTextureParams {
+            dest_size: Some(vec2(rect.w, rect.h)),
+            ..Default::default()
+        },
+    );
+}
+
+struct ShopLayout {
+    panel: Rect,
+    close_btn: Rect,
+    tabs: [Rect; 4],
+    pistol_btn: Rect,
+    rifle_btn: Rect,
+    upg_knife_btn: Rect,
+    upg_pistol_btn: Rect,
+    upg_rifle_btn: Rect,
+    upg_tower_btn: Rect,
+    heal_btn: Rect,
+    repair_btn: Rect,
+    early_btn: Rect,
+    back_btn: Rect,
+    // Card regions for rendering
+    pistol_card: Rect,
+    rifle_card: Rect,
+    upg_cards: [Rect; 3],
+    tower_banner: Rect,
+}
+
+impl ShopLayout {
+    fn empty() -> Self {
+        let z = Rect::new(0.0, 0.0, 0.0, 0.0);
+        Self {
+            panel: z,
+            close_btn: z,
+            tabs: [z; 4],
+            pistol_btn: z,
+            rifle_btn: z,
+            upg_knife_btn: z,
+            upg_pistol_btn: z,
+            upg_rifle_btn: z,
+            upg_tower_btn: z,
+            heal_btn: z,
+            repair_btn: z,
+            early_btn: z,
+            back_btn: z,
+            pistol_card: z,
+            rifle_card: z,
+            upg_cards: [z; 3],
+            tower_banner: z,
+        }
+    }
+}
+
+fn compute_shop_layout(sw: f32, sh: f32, tab: ShopTab, in_prep: bool) -> ShopLayout {
+    let mut l = ShopLayout::empty();
+    let pw = 980.0_f32.min(sw - 32.0);
+    let ph = 690.0_f32.min(sh - 28.0);
+    let px = (sw - pw) * 0.5;
+    let py = (sh - ph) * 0.5;
+    l.panel = Rect::new(px, py, pw, ph);
+    l.close_btn = Rect::new(px + pw - 58.0, py + 16.0, 40.0, 40.0);
+
+    let tab_y = py + 76.0;
+    let tab_widths = [64.0, 160.0, 118.0, 102.0];
+    let mut tx = px + 22.0;
+    for i in 0..4 {
+        l.tabs[i] = Rect::new(tx, tab_y, tab_widths[i], 32.0);
+        tx += tab_widths[i] + 8.0;
     }
 
-    draw_mesh(&Mesh {
-        vertices,
-        indices,
-        texture: Some(texture.clone()),
-    });
+    let content_x = px + 22.0;
+    let content_w = pw - 44.0;
+    let content_y = py + 126.0;
+    let footer_y = py + ph - 62.0;
+    let content_h = (footer_y - content_y - 12.0).max(200.0);
+
+    match tab {
+        ShopTab::All => {
+            let gap = 14.0;
+            // Compact all-in-one showcase: Top hero weapons, Middle 3 upgrades, Bottom tower + supply
+            let wep_h = (content_h * 0.44).clamp(185.0, 232.0);
+            let card_w = (content_w - gap) * 0.5;
+            l.pistol_card = Rect::new(content_x, content_y, card_w, wep_h);
+            l.rifle_card = Rect::new(content_x + card_w + gap, content_y, card_w, wep_h);
+            l.pistol_btn = Rect::new(
+                l.pistol_card.x + 14.0,
+                l.pistol_card.y + wep_h - 46.0,
+                card_w - 28.0,
+                34.0,
+            );
+            l.rifle_btn = Rect::new(
+                l.rifle_card.x + 14.0,
+                l.rifle_card.y + wep_h - 46.0,
+                card_w - 28.0,
+                34.0,
+            );
+
+            let upg_y = content_y + wep_h + 12.0;
+            let upg_h = (content_h * 0.27).clamp(112.0, 148.0);
+            let uw = (content_w - gap * 2.0) / 3.0;
+            for i in 0..3 {
+                l.upg_cards[i] = Rect::new(content_x + i as f32 * (uw + gap), upg_y, uw, upg_h);
+            }
+            l.upg_knife_btn = Rect::new(
+                l.upg_cards[0].x + 12.0,
+                l.upg_cards[0].y + upg_h - 40.0,
+                uw - 24.0,
+                30.0,
+            );
+            l.upg_pistol_btn = Rect::new(
+                l.upg_cards[1].x + 12.0,
+                l.upg_cards[1].y + upg_h - 40.0,
+                uw - 24.0,
+                30.0,
+            );
+            l.upg_rifle_btn = Rect::new(
+                l.upg_cards[2].x + 12.0,
+                l.upg_cards[2].y + upg_h - 40.0,
+                uw - 24.0,
+                30.0,
+            );
+
+            let def_y = upg_y + upg_h + 12.0;
+            let def_h = (footer_y - def_y - 10.0).max(96.0);
+            let banner_w = content_w * 0.64;
+            l.tower_banner = Rect::new(content_x, def_y, banner_w, def_h);
+            l.upg_tower_btn = Rect::new(
+                l.tower_banner.x + l.tower_banner.w - 208.0,
+                l.tower_banner.y + def_h - 46.0,
+                194.0,
+                34.0,
+            );
+            let sup_x = content_x + banner_w + gap;
+            let sup_w = content_w - banner_w - gap;
+            let half_sup = (def_h - 8.0) * 0.5;
+            l.heal_btn = Rect::new(sup_x, def_y, sup_w, half_sup);
+            l.repair_btn = Rect::new(sup_x, def_y + half_sup + 8.0, sup_w, half_sup);
+        }
+        ShopTab::Weapons => {
+            let gap = 18.0;
+            let card_w = (content_w - gap) * 0.5;
+            let wep_h = content_h.min(390.0);
+            let wy = content_y + (content_h - wep_h) * 0.25;
+            l.pistol_card = Rect::new(content_x, wy, card_w, wep_h);
+            l.rifle_card = Rect::new(content_x + card_w + gap, wy, card_w, wep_h);
+            l.pistol_btn = Rect::new(
+                l.pistol_card.x + 18.0,
+                l.pistol_card.y + wep_h - 56.0,
+                card_w - 36.0,
+                42.0,
+            );
+            l.rifle_btn = Rect::new(
+                l.rifle_card.x + 18.0,
+                l.rifle_card.y + wep_h - 56.0,
+                card_w - 36.0,
+                42.0,
+            );
+        }
+        ShopTab::Upgrades => {
+            let gap = 16.0;
+            let uw = (content_w - gap * 2.0) / 3.0;
+            let uh = content_h.min(340.0);
+            let uy = content_y + (content_h - uh) * 0.3;
+            for i in 0..3 {
+                l.upg_cards[i] = Rect::new(content_x + i as f32 * (uw + gap), uy, uw, uh);
+            }
+            l.upg_knife_btn = Rect::new(
+                l.upg_cards[0].x + 16.0,
+                l.upg_cards[0].y + uh - 54.0,
+                uw - 32.0,
+                40.0,
+            );
+            l.upg_pistol_btn = Rect::new(
+                l.upg_cards[1].x + 16.0,
+                l.upg_cards[1].y + uh - 54.0,
+                uw - 32.0,
+                40.0,
+            );
+            l.upg_rifle_btn = Rect::new(
+                l.upg_cards[2].x + 16.0,
+                l.upg_cards[2].y + uh - 54.0,
+                uw - 32.0,
+                40.0,
+            );
+        }
+        ShopTab::Defense => {
+            let bh = (content_h * 0.62).clamp(210.0, 290.0);
+            l.tower_banner = Rect::new(content_x, content_y + 8.0, content_w, bh);
+            l.upg_tower_btn = Rect::new(
+                l.tower_banner.x + 250.0,
+                l.tower_banner.y + bh - 56.0,
+                250.0,
+                42.0,
+            );
+            let sup_y = content_y + bh + 24.0;
+            let half = (content_w - 16.0) * 0.5;
+            l.heal_btn = Rect::new(content_x, sup_y, half, 58.0);
+            l.repair_btn = Rect::new(content_x + half + 16.0, sup_y, half, 58.0);
+        }
+    }
+
+    let back_w = 220.0;
+    l.back_btn = Rect::new(px + pw - back_w - 22.0, footer_y + 8.0, back_w, 44.0);
+    if in_prep {
+        l.early_btn = Rect::new(px + 22.0, footer_y + 8.0, 320.0_f32.min(pw - back_w - 60.0), 44.0);
+    }
+    l
 }
 
 fn title_btn_rects(sw: f32, sh: f32) -> [Rect; 3] {
-    let bw = 340.0_f32.min(sw - 48.0);
-    let bh = 54.0;
-    let bx = (sw - bw) * 0.5;
-    let start_y = sh * 0.45;
+    let bx = (sw * 0.055).max(32.0);
+    let bw = 340.0_f32.min(sw - bx * 2.0);
+    let start_y = (sh * 0.52).max(330.0);
+    let row_y = start_y + 132.0;
+    let half = (bw - 12.0) * 0.5;
     [
-        Rect::new(bx, start_y, bw, bh),
-        Rect::new(bx, start_y + 68.0, bw, bh),
-        Rect::new(bx, start_y + 136.0, bw, bh),
+        Rect::new(bx, start_y, bw, 52.0),         // New game
+        Rect::new(bx, start_y + 64.0, bw, 56.0),  // Continue
+        Rect::new(bx, row_y, half.max(150.0), 44.0), // Settings
     ]
 }
 
 fn settings_btn_rects(sw: f32, sh: f32) -> [Rect; 3] {
     let cx = sw * 0.5;
-    let row_y = sh * 0.47;
+    let row_y = sh * 0.48;
     let back_w = 240.0_f32.min(sw - 48.0);
     [
         Rect::new(cx - 140.0, row_y, 58.0, 48.0),
         Rect::new(cx + 82.0, row_y, 58.0, 48.0),
-        Rect::new(cx - back_w * 0.5, sh * 0.62, back_w, 50.0),
+        Rect::new(cx - back_w * 0.5, sh * 0.63, back_w, 50.0),
     ]
 }
 
-fn shop_btn_rects(sw: f32, sh: f32, in_prep: bool) -> (Rect, [Rect; 7], Rect, Rect) {
-    let pw = 700.0_f32.min(sw - 36.0);
-    let ph = 526.0_f32.min(sh - 32.0);
-    let px = (sw - pw) * 0.5;
-    let py = (sh - ph) * 0.5;
-    let panel = Rect::new(px, py, pw, ph);
-
-    let avail_h = (ph - 160.0).max(260.0);
-    let gap = 7.0;
-    let row_h = ((avail_h - gap * 6.0) / 7.0).clamp(32.0, 46.0);
-    let rx = px + 24.0;
-    let rw = pw - 48.0;
-    let start_y = py + 82.0;
-
-    let items = [
-        Rect::new(rx, start_y + 0.0 * (row_h + gap), rw, row_h),
-        Rect::new(rx, start_y + 1.0 * (row_h + gap), rw, row_h),
-        Rect::new(rx, start_y + 2.0 * (row_h + gap), rw, row_h),
-        Rect::new(rx, start_y + 3.0 * (row_h + gap), rw, row_h),
-        Rect::new(rx, start_y + 4.0 * (row_h + gap), rw, row_h),
-        Rect::new(rx, start_y + 5.0 * (row_h + gap), rw, row_h),
-        Rect::new(rx, start_y + 6.0 * (row_h + gap), rw, row_h),
-    ];
-
-    let btn_y = py + ph - 62.0;
-    let btn_h = 44.0;
-    let (early_rect, back_rect) = if in_prep {
-        let half = (rw - 14.0) * 0.5;
-        (
-            Rect::new(rx, btn_y, half, btn_h),
-            Rect::new(rx + half + 14.0, btn_y, half, btn_h),
-        )
-    } else {
-        let bw = 290.0_f32.min(rw);
-        (
-            Rect::new(0.0, 0.0, 0.0, 0.0),
-            Rect::new((sw - bw) * 0.5, btn_y, bw, btn_h),
-        )
-    };
-    (panel, items, early_rect, back_rect)
+fn cutscene_skip_rect(sw: f32, sh: f32) -> Rect {
+    let bar_h = (sh * 0.09).clamp(54.0, 82.0);
+    let bw = 240.0;
+    let bh = 40.0;
+    Rect::new(sw - bw - 28.0, sh - bar_h + (bar_h - bh) * 0.5, bw, bh)
 }
 
 fn paused_btn_rects(sw: f32, sh: f32) -> [Rect; 3] {
@@ -832,6 +1135,7 @@ pub struct GameWorld3D {
     pub tower: Tower3D,
     pub player: PlayerFps3D,
     pub monsters: Vec<Monster3D>,
+    title_monsters: Vec<Monster3D>,
     pub spawn_queue: Vec<MonsterKind>,
     pub spawn_timer: f32,
     pub projectiles: Vec<Projectile3D>,
@@ -844,10 +1148,13 @@ pub struct GameWorld3D {
     pub prep_timer: f32,
     pub has_save: bool,
     pub in_settings: bool,
+    pub shop_tab: ShopTab,
     pub mouse_sens: f32,
     pub kills: u32,
     pub victory: bool,
     pub time_elapsed: f32,
+    cutscene_elapsed: f32,
+    cutscene_burst_done: bool,
     pub hit_marker_timer: f32,
     pub muzzle_flash_timer: f32,
     pub cursor_locked: bool,
@@ -881,6 +1188,7 @@ impl GameWorld3D {
             tower: Self::default_tower(),
             player: Self::default_player(),
             monsters: Vec::new(),
+            title_monsters: Self::build_title_monsters(),
             spawn_queue: Vec::new(),
             spawn_timer: 0.5,
             projectiles: Vec::with_capacity(64),
@@ -893,10 +1201,13 @@ impl GameWorld3D {
             prep_timer: 0.0,
             has_save: false,
             in_settings: false,
+            shop_tab: ShopTab::All,
             mouse_sens: 1.0,
             kills: 0,
             victory: false,
             time_elapsed: 0.0,
+            cutscene_elapsed: 0.0,
+            cutscene_burst_done: false,
             hit_marker_timer: 0.0,
             muzzle_flash_timer: 0.0,
             cursor_locked: false,
@@ -905,6 +1216,53 @@ impl GameWorld3D {
         };
         world.sync_cursor_mode();
         world
+    }
+
+    fn build_title_monsters() -> Vec<Monster3D> {
+        vec![
+            Monster3D {
+                kind: MonsterKind::Runner,
+                pos: vec3(-4.1, 0.0, -10.5),
+                hp: 40,
+                max_hp: 40,
+                radius: 0.65,
+                speed: 1.5,
+                damage: 0,
+                attack_range: 1.0,
+                cooldown_timer: 0.0,
+                flash_timer: 0.0,
+                walk_phase: 0.4,
+                aim_dir: vec2(0.0, 1.0),
+            },
+            Monster3D {
+                kind: MonsterKind::Spitter,
+                pos: vec3(-0.2, 0.0, -14.2),
+                hp: 60,
+                max_hp: 60,
+                radius: 0.78,
+                speed: 1.2,
+                damage: 0,
+                attack_range: 1.0,
+                cooldown_timer: 0.0,
+                flash_timer: 0.0,
+                walk_phase: 1.9,
+                aim_dir: vec2(0.0, 1.0),
+            },
+            Monster3D {
+                kind: MonsterKind::Brute,
+                pos: vec3(3.6, 0.0, -8.5),
+                hp: 165,
+                max_hp: 165,
+                radius: 1.15,
+                speed: 1.1,
+                damage: 0,
+                attack_range: 1.0,
+                cooldown_timer: 0.0,
+                flash_timer: 0.0,
+                walk_phase: 3.1,
+                aim_dir: vec2(0.0, 1.0),
+            },
+        ]
     }
 
     fn set_state(&mut self, next: GameState) {
@@ -966,7 +1324,7 @@ impl GameWorld3D {
         }
     }
 
-    pub fn reset_run(&mut self) {
+    pub fn reset_run(&mut self, with_cutscene: bool) {
         self.tower = Self::default_tower();
         self.player = Self::default_player();
         self.monsters.clear();
@@ -978,9 +1336,24 @@ impl GameWorld3D {
         self.prep_timer = 0.0;
         self.has_save = true;
         self.in_settings = false;
+        self.shop_tab = ShopTab::All;
         self.hit_marker_timer = 0.0;
         self.muzzle_flash_timer = 0.0;
+        self.cutscene_elapsed = 0.0;
+        self.cutscene_burst_done = false;
         self.begin_wave(1);
+        if with_cutscene {
+            self.set_state(GameState::Cutscene);
+        } else {
+            self.set_state(GameState::Playing);
+        }
+    }
+
+    fn skip_cutscene(&mut self) {
+        if self.state != GameState::Cutscene {
+            return;
+        }
+        self.cutscene_elapsed = CUTSCENE_DURATION;
         self.set_state(GameState::Playing);
     }
 
@@ -1076,9 +1449,9 @@ impl GameWorld3D {
         self.mouse_sens = self.mouse_sens.clamp(0.4, 2.2);
     }
 
-    fn buy_shop_slot(&mut self, slot: usize) {
-        match slot {
-            0 => {
+    fn buy_action(&mut self, action: ShopAction) {
+        match action {
+            ShopAction::BuyOrUpgradePistol => {
                 if !self.player.has_pistol && self.player.gold >= 140 {
                     self.player.gold -= 140;
                     self.player.has_pistol = true;
@@ -1092,7 +1465,7 @@ impl GameWorld3D {
                     }
                 }
             }
-            1 => {
+            ShopAction::BuyOrUpgradeRifle => {
                 if !self.player.has_rifle && self.player.gold >= 280 {
                     self.player.gold -= 280;
                     self.player.has_rifle = true;
@@ -1106,7 +1479,7 @@ impl GameWorld3D {
                     }
                 }
             }
-            2 => {
+            ShopAction::UpgradeKnife => {
                 if self.player.knife_lv < 4 {
                     let cost = 75 + (self.player.knife_lv - 1) * 55;
                     if self.player.gold >= cost {
@@ -1115,19 +1488,19 @@ impl GameWorld3D {
                     }
                 }
             }
-            3 => {
+            ShopAction::AmmoPistol => {
                 if self.player.has_pistol && self.player.gold >= 35 {
                     self.player.gold -= 35;
                     self.player.reserve_pistol += 24;
                 }
             }
-            4 => {
+            ShopAction::AmmoRifle => {
                 if self.player.has_rifle && self.player.gold >= 60 {
                     self.player.gold -= 60;
                     self.player.reserve_rifle += 60;
                 }
             }
-            5 => {
+            ShopAction::UpgradeTowerDefense => {
                 if self.tower.defense_lv < 4 {
                     let cost = 130 + (self.tower.defense_lv - 1) * 80;
                     if self.player.gold >= cost {
@@ -1138,13 +1511,18 @@ impl GameWorld3D {
                     }
                 }
             }
-            6 => {
+            ShopAction::HealPlayer => {
+                if self.player.hp < self.player.max_hp && self.player.gold >= 45 {
+                    self.player.gold -= 45;
+                    self.player.hp = (self.player.hp + 40).min(self.player.max_hp);
+                }
+            }
+            ShopAction::RepairTower => {
                 if self.tower.hp < self.tower.max_hp && self.player.gold >= 60 {
                     self.player.gold -= 60;
                     self.tower.hp = (self.tower.hp + 40).min(self.tower.max_hp);
                 }
             }
-            _ => {}
         }
     }
 
@@ -1183,7 +1561,7 @@ impl GameWorld3D {
                         || is_key_pressed(KeyCode::Space)
                         || (clicked && new_r.contains(mouse_pt))
                     {
-                        self.reset_run();
+                        self.reset_run(true);
                     } else if (is_key_pressed(KeyCode::C) || (clicked && cont_r.contains(mouse_pt)))
                         && self.has_save
                     {
@@ -1191,6 +1569,17 @@ impl GameWorld3D {
                     } else if is_key_pressed(KeyCode::O) || (clicked && set_r.contains(mouse_pt)) {
                         self.in_settings = true;
                     }
+                }
+            }
+            GameState::Cutscene => {
+                let skip_r = cutscene_skip_rect(sw, sh);
+                if (clicked && skip_r.contains(mouse_pt))
+                    || (self.cutscene_elapsed > 0.35
+                        && (is_key_pressed(KeyCode::Enter)
+                            || is_key_pressed(KeyCode::Space)
+                            || is_key_pressed(KeyCode::Escape)))
+                {
+                    self.skip_cutscene();
                 }
             }
             GameState::Playing => {
@@ -1201,6 +1590,7 @@ impl GameWorld3D {
                     self.set_state(GameState::Paused);
                 }
                 if is_key_pressed(KeyCode::B) {
+                    self.shop_tab = ShopTab::All;
                     self.set_state(GameState::Shop);
                 }
                 if is_key_pressed(KeyCode::G) && self.in_prep {
@@ -1220,34 +1610,76 @@ impl GameWorld3D {
                 }
             }
             GameState::Shop => {
-                let (_, item_rects, early_rect, back_rect) = shop_btn_rects(sw, sh, self.in_prep);
+                let layout = compute_shop_layout(sw, sh, self.shop_tab, self.in_prep);
                 if is_key_pressed(KeyCode::B)
                     || is_key_pressed(KeyCode::Escape)
-                    || (clicked && back_rect.contains(mouse_pt))
+                    || (clicked && (layout.back_btn.contains(mouse_pt) || layout.close_btn.contains(mouse_pt)))
                 {
                     self.set_state(GameState::Playing);
                     return;
                 }
                 if self.in_prep
-                    && (is_key_pressed(KeyCode::G) || (clicked && early_rect.contains(mouse_pt)))
+                    && (is_key_pressed(KeyCode::G) || (clicked && layout.early_btn.contains(mouse_pt)))
                 {
                     self.start_next_wave_early();
                     self.set_state(GameState::Playing);
                     return;
                 }
-                let keys = [
-                    KeyCode::Key1,
-                    KeyCode::Key2,
-                    KeyCode::Key3,
-                    KeyCode::Key4,
-                    KeyCode::Key5,
-                    KeyCode::Key6,
-                    KeyCode::Key7,
-                ];
-                for i in 0..7 {
-                    if is_key_pressed(keys[i]) || (clicked && item_rects[i].contains(mouse_pt)) {
-                        self.buy_shop_slot(i);
+                if clicked {
+                    let tab_ids = [ShopTab::All, ShopTab::Weapons, ShopTab::Upgrades, ShopTab::Defense];
+                    for i in 0..4 {
+                        if layout.tabs[i].contains(mouse_pt) {
+                            self.shop_tab = tab_ids[i];
+                            return;
+                        }
                     }
+                    if layout.pistol_btn.w > 0.0 && layout.pistol_btn.contains(mouse_pt) {
+                        if self.player.has_pistol {
+                            self.buy_action(ShopAction::AmmoPistol);
+                        } else {
+                            self.buy_action(ShopAction::BuyOrUpgradePistol);
+                        }
+                    } else if layout.rifle_btn.w > 0.0 && layout.rifle_btn.contains(mouse_pt) {
+                        if self.player.has_rifle {
+                            self.buy_action(ShopAction::AmmoRifle);
+                        } else {
+                            self.buy_action(ShopAction::BuyOrUpgradeRifle);
+                        }
+                    } else if layout.upg_knife_btn.w > 0.0 && layout.upg_knife_btn.contains(mouse_pt) {
+                        self.buy_action(ShopAction::UpgradeKnife);
+                    } else if layout.upg_pistol_btn.w > 0.0 && layout.upg_pistol_btn.contains(mouse_pt) {
+                        if self.player.has_pistol {
+                            self.buy_action(ShopAction::BuyOrUpgradePistol);
+                        }
+                    } else if layout.upg_rifle_btn.w > 0.0 && layout.upg_rifle_btn.contains(mouse_pt) {
+                        if self.player.has_rifle {
+                            self.buy_action(ShopAction::BuyOrUpgradeRifle);
+                        }
+                    } else if layout.upg_tower_btn.w > 0.0 && layout.upg_tower_btn.contains(mouse_pt) {
+                        self.buy_action(ShopAction::UpgradeTowerDefense);
+                    } else if layout.heal_btn.w > 0.0 && layout.heal_btn.contains(mouse_pt) {
+                        self.buy_action(ShopAction::HealPlayer);
+                    } else if layout.repair_btn.w > 0.0 && layout.repair_btn.contains(mouse_pt) {
+                        self.buy_action(ShopAction::RepairTower);
+                    }
+                }
+                // Keyboard shortcuts remain available
+                if is_key_pressed(KeyCode::Key1) {
+                    self.buy_action(ShopAction::BuyOrUpgradePistol);
+                } else if is_key_pressed(KeyCode::Key2) {
+                    self.buy_action(ShopAction::BuyOrUpgradeRifle);
+                } else if is_key_pressed(KeyCode::Key3) {
+                    self.buy_action(ShopAction::UpgradeKnife);
+                } else if is_key_pressed(KeyCode::Key4) {
+                    self.buy_action(ShopAction::AmmoPistol);
+                } else if is_key_pressed(KeyCode::Key5) {
+                    self.buy_action(ShopAction::AmmoRifle);
+                } else if is_key_pressed(KeyCode::Key6) {
+                    self.buy_action(ShopAction::UpgradeTowerDefense);
+                } else if is_key_pressed(KeyCode::Key7) {
+                    self.buy_action(ShopAction::RepairTower);
+                } else if is_key_pressed(KeyCode::Key8) {
+                    self.buy_action(ShopAction::HealPlayer);
                 }
             }
             GameState::Paused => {
@@ -1258,7 +1690,7 @@ impl GameWorld3D {
                 {
                     self.set_state(GameState::Playing);
                 } else if is_key_pressed(KeyCode::R) || (clicked && restart_r.contains(mouse_pt)) {
-                    self.reset_run();
+                    self.reset_run(false);
                 } else if clicked && menu_r.contains(mouse_pt) {
                     self.in_settings = false;
                     self.set_state(GameState::Title);
@@ -1270,7 +1702,7 @@ impl GameWorld3D {
                     || is_key_pressed(KeyCode::R)
                     || (clicked && retry_r.contains(mouse_pt))
                 {
-                    self.reset_run();
+                    self.reset_run(false);
                 } else if clicked && menu_r.contains(mouse_pt) {
                     self.in_settings = false;
                     self.set_state(GameState::Title);
@@ -1300,6 +1732,58 @@ impl GameWorld3D {
                     p.vel.y *= -0.35;
                 }
             }
+        }
+
+        if self.state == GameState::Title {
+            if rand::gen_range(0.0, 1.0) < dt * 7.0 {
+                self.emit_particles(
+                    vec3(
+                        self.portal_pos.x + rand::gen_range(-1.8, 1.8),
+                        rand::gen_range(1.4, 4.4),
+                        self.portal_pos.z + 0.6,
+                    ),
+                    1,
+                    Color::from_rgba(217, 70, 239, 255),
+                    2.6,
+                );
+            }
+            for m in &mut self.title_monsters {
+                m.walk_phase += dt * 4.0;
+                m.pos.z += dt * m.speed;
+                if m.pos.z > 2.5 {
+                    m.pos.z = -18.5;
+                }
+            }
+            return;
+        }
+
+        if self.state == GameState::Cutscene {
+            self.cutscene_elapsed += dt;
+            if rand::gen_range(0.0, 1.0) < dt * 11.0 {
+                self.emit_particles(
+                    vec3(
+                        self.portal_pos.x + rand::gen_range(-2.1, 2.1),
+                        rand::gen_range(1.2, 4.8),
+                        self.portal_pos.z + 0.7,
+                    ),
+                    1,
+                    Color::from_rgba(217, 70, 239, 255),
+                    3.4,
+                );
+            }
+            if !self.cutscene_burst_done && self.cutscene_elapsed >= CUTSCENE_DURATION * 0.42 {
+                self.cutscene_burst_done = true;
+                self.emit_particles(
+                    self.portal_pos + vec3(0.0, 2.8, 0.9),
+                    20,
+                    Color::from_rgba(232, 121, 249, 255),
+                    5.4,
+                );
+            }
+            if self.cutscene_elapsed >= CUTSCENE_DURATION {
+                self.skip_cutscene();
+            }
+            return;
         }
 
         if self.state != GameState::Playing {
@@ -1355,7 +1839,6 @@ impl GameWorld3D {
         self.player.invuln_timer = (self.player.invuln_timer - dt).max(0.0);
         self.player.recoil = (self.player.recoil - dt * 6.5).max(0.0);
 
-        // Grabbed relative mouse look (locked to screen center crosshair)
         let mpos: Vec2 = mouse_position().into();
         if self.cursor_locked {
             if self.has_mouse {
@@ -1460,7 +1943,6 @@ impl GameWorld3D {
         let mut nz = (self.player.pos.z + wish.z * spd * dt)
             .clamp(self.min_z + 1.5, self.max_z - 0.7);
 
-        // Keep player outside tower footprint
         let dx = nx - self.tower.pos.x;
         let dz = nz - self.tower.pos.z;
         let min_d = self.tower.radius + 0.65;
@@ -1548,7 +2030,6 @@ impl GameWorld3D {
             return;
         }
 
-        // Firearm ammo consumption + forward ray hit
         if w == WeaponId::Pistol {
             if self.player.ammo_pistol <= 0 {
                 if self.player.reserve_pistol > 0 {
@@ -1577,7 +2058,7 @@ impl GameWorld3D {
             self.player.pitch.sin(),
             -self.player.yaw.cos() * cp,
         );
-        let origin = self.player.pos + vec3(0.0, 1.75, 0.0);
+        let origin = self.player.pos + vec3(0.0, EYE_HEIGHT, 0.0);
 
         let mut best_t = 52.0;
         let mut best_idx: Option<usize> = None;
@@ -1602,7 +2083,6 @@ impl GameWorld3D {
             }
         }
 
-        // Tracer bolt visual
         let right = vec3(self.player.yaw.cos(), 0.0, -self.player.yaw.sin());
         self.projectiles.push(Projectile3D {
             active: true,
@@ -1754,16 +2234,35 @@ impl GameWorld3D {
         }
     }
 
-    pub fn draw_3d(&self) {
-        clear_background(Color::from_rgba(18, 24, 38, 255));
-
-        let (cam_pos, cam_target, cam_fwd, cam_right, cam_up) = if self.state == GameState::Title {
-            let sway = (self.time_elapsed * 0.32).sin() * 4.5;
-            let pos = vec3(8.5 + sway, 6.2, 16.0);
-            let target = vec3(0.0, 2.8, -8.0);
+    fn compute_camera(&self) -> (Vec3, Vec3, Vec3, Vec3, Vec3) {
+        if self.state == GameState::Title {
+            let sway = (self.time_elapsed * 0.24).sin() * 3.0;
+            let pos = vec3(11.0 + sway, 6.0, 15.2);
+            let target = vec3(-3.6, 2.8, -5.0);
             let fwd = (target - pos).normalize();
             let right = fwd.cross(Vec3::Y).normalize();
             let up = right.cross(fwd).normalize();
+            (pos, target, fwd, right, up)
+        } else if self.state == GameState::Cutscene {
+            let raw_t = (self.cutscene_elapsed / CUTSCENE_DURATION).clamp(0.0, 1.0);
+            let eased_t = raw_t * raw_t * (3.0 - 2.0 * raw_t);
+            let pos_pts = [
+                vec3(10.8, 5.2, 16.0),
+                vec3(4.2, 3.6, 1.8),
+                vec3(-2.2, 2.55, -5.0),
+                vec3(0.0, EYE_HEIGHT, 4.5),
+            ];
+            let look_pts = [
+                vec3(0.0, 2.7, -8.5),
+                vec3(0.0, 2.7, -18.5),
+                vec3(0.0, 2.55, -21.5),
+                vec3(0.0, EYE_HEIGHT, -21.5),
+            ];
+            let pos = sample_path(&pos_pts, eased_t);
+            let target = sample_path(&look_pts, eased_t);
+            let fwd = (target - pos).normalize_or_zero();
+            let right = fwd.cross(Vec3::Y).normalize_or_zero();
+            let up = right.cross(fwd).normalize_or_zero();
             (pos, target, fwd, right, up)
         } else {
             let bob_y = if self.player.on_ground {
@@ -1771,7 +2270,7 @@ impl GameWorld3D {
             } else {
                 0.0
             };
-            let eye = self.player.pos + vec3(0.0, 1.75 + bob_y, 0.0);
+            let eye = self.player.pos + vec3(0.0, EYE_HEIGHT + bob_y, 0.0);
             let eff_pitch = (self.player.pitch + self.player.recoil * 0.032).clamp(-1.2, 1.2);
             let cp = eff_pitch.cos();
             let fwd = vec3(
@@ -1783,7 +2282,56 @@ impl GameWorld3D {
             let right = fwd.cross(Vec3::Y).normalize();
             let up = right.cross(fwd).normalize();
             (eye, eye + fwd, fwd, right, up)
-        };
+        }
+    }
+
+    fn draw_twilight_sky(&self, cam_fwd: Vec3) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let zenith = Color::from_rgba(11, 16, 36, 255);
+        let mid = Color::from_rgba(31, 38, 68, 255);
+        let horizon = Color::from_rgba(58, 46, 70, 255);
+        let split_y = sh * 0.34;
+        draw_vertical_gradient(0.0, 0.0, sw, split_y, zenith, mid, 24);
+        draw_vertical_gradient(0.0, split_y - 1.0, sw, sh * 0.38, mid, horizon, 24);
+        draw_rectangle(0.0, sh * 0.70, sw, sh * 0.30, Color::from_rgba(32, 36, 56, 255));
+
+        // Subtle violet Warp aura rising behind the north portal (-Z)
+        let north = (-cam_fwd.z).max(0.0);
+        if north > 0.05 {
+            let yaw_offset = (cam_fwd.x / north.max(0.35)).clamp(-1.6, 1.6);
+            let glow_x = sw * 0.5 - yaw_offset * sw * 0.42;
+            let glow_y = sh * (0.44 - cam_fwd.y * 0.35);
+            let alpha_mul = north.powf(2.0);
+            for i in 0..8 {
+                let frac = (i as f32 + 1.0) / 8.0;
+                let r = sw * (0.09 + frac * 0.30);
+                let a = ((1.0 - frac * 0.85) * 44.0 * alpha_mul) as u8;
+                draw_circle(glow_x, glow_y, r, Color::from_rgba(109, 40, 217, a));
+            }
+        }
+
+        // Crisp twinkling stars drifting gently with camera orientation
+        let shift_x = cam_fwd.x * sw * 0.32;
+        for i in 0..64 {
+            let fi = i as f32;
+            let raw_x = hash_noise(fi, 3.1, 17.0) * sw * 1.4 - sw * 0.2;
+            let sx = ((raw_x - shift_x).rem_euclid(sw + 40.0)) - 20.0;
+            let sy = hash_noise(fi, 9.7, 29.0) * (sh * 0.42);
+            let twinkle = 0.5 + 0.5 * (self.time_elapsed * (1.2 + hash_noise(fi, 1.0, 5.0)) + fi).sin();
+            let rad = if hash_noise(fi, 5.5, 41.0) > 0.85 { 1.9 } else { 1.2 };
+            let alpha = (70.0 + 160.0 * twinkle * (1.0 - sy / (sh * 0.46)).max(0.15)) as u8;
+            draw_circle(sx, sy, rad, Color::from_rgba(205, 224, 255, alpha));
+        }
+    }
+
+    pub fn draw_3d(&self) {
+        clear_background(Color::from_rgba(18, 22, 38, 255));
+        let (cam_pos, cam_target, cam_fwd, cam_right, cam_up) = self.compute_camera();
+
+        // Draw rich twilight sky, violet warp aura, and twinkling stars behind 3D geometry
+        set_default_camera();
+        self.draw_twilight_sky(cam_fwd);
 
         set_camera(&Camera3D {
             position: cam_pos,
@@ -1796,65 +2344,76 @@ impl GameWorld3D {
         let center_z = (self.min_z + self.max_z) * 0.5;
         let half_d = (self.max_z - self.min_z) * 0.5;
 
-        // 1. Tiled Flagstone Courtyard Deck + Center Runner Lane
-        draw_tiled_ground_quad(
+        // 0. Outer volcanic basalt terrain extending smoothly past the bastion walls
+        draw_tiled_ground_grid(
+            vec3(0.0, -0.25, center_z - 12.0),
+            68.0,
+            68.0,
+            14,
+            14,
+            &self.textures.volcanic,
+            Color::from_rgba(165, 174, 194, 255),
+        );
+
+        // 1. Photorealistic Basalt Flagstone Courtyard Deck + Center Runner Lane
+        draw_tiled_ground_grid(
             vec3(0.0, 0.0, center_z),
             self.half_w,
             half_d,
-            9.0,
-            10.5,
+            9,
+            11,
             &self.textures.floor,
-            Color::from_rgba(225, 232, 244, 255),
+            Color::from_rgba(225, 232, 246, 255),
         );
-        draw_tiled_ground_quad(
+        draw_tiled_ground_grid(
             vec3(0.0, 0.02, center_z),
             2.9,
             half_d - 3.0,
-            1.0,
-            9.0,
+            1,
+            9,
             &self.textures.lane,
-            Color::from_rgba(210, 218, 232, 255),
+            Color::from_rgba(205, 214, 230, 255),
         );
 
-        // 2. Fortress Stone Parapet Walls + Merlons (aspect-correct tiled masonry)
-        let wall_h = 1.4;
+        // 2. Fortress Stone Parapet Walls + Merlons (photorealistic masonry)
+        let wall_h = 1.45;
         for sx in [-1.0f32, 1.0f32] {
             let wx = sx * (self.half_w + 0.45);
             draw_tiled_box(
                 vec3(wx, wall_h * 0.5, center_z),
-                vec3(0.9, wall_h, half_d * 2.0),
-                2.2,
+                vec3(0.95, wall_h, half_d * 2.0),
+                2.4,
                 &self.textures.masonry,
-                Color::from_rgba(202, 210, 226, 255),
+                Color::from_rgba(205, 214, 230, 255),
             );
             let mut mz = self.min_z + 3.0;
             while mz <= self.max_z - 3.0 {
                 draw_tiled_box(
                     vec3(wx, wall_h + 0.36, mz),
-                    vec3(1.05, 0.72, 1.6),
-                    2.2,
+                    vec3(1.1, 0.72, 1.6),
+                    2.0,
                     &self.textures.masonry,
-                    Color::from_rgba(218, 226, 238, 255),
+                    Color::from_rgba(220, 228, 242, 255),
                 );
                 mz += 5.5;
             }
         }
         draw_tiled_box(
             vec3(0.0, wall_h * 0.5, self.min_z - 0.45),
-            vec3(self.half_w * 2.0 + 1.8, wall_h, 0.9),
-            2.2,
+            vec3(self.half_w * 2.0 + 1.9, wall_h, 0.95),
+            2.4,
             &self.textures.masonry,
-            Color::from_rgba(196, 204, 220, 255),
+            Color::from_rgba(198, 206, 222, 255),
         );
         draw_tiled_box(
             vec3(0.0, wall_h * 0.5, self.max_z + 0.45),
-            vec3(self.half_w * 2.0 + 1.8, wall_h, 0.9),
-            2.2,
+            vec3(self.half_w * 2.0 + 1.9, wall_h, 0.95),
+            2.4,
             &self.textures.masonry,
-            Color::from_rgba(196, 204, 220, 255),
+            Color::from_rgba(198, 206, 222, 255),
         );
 
-        // 3. Courtyard Iron Braziers + Flickering Flames
+        // 3. Courtyard Iron Braziers + Warm Layered Amber-Orange Flames
         let flame_flicker = (self.time_elapsed * 9.0).sin() * 0.08;
         for bx in [-11.5f32, 11.5f32] {
             for bz in [-13.5f32, -1.5f32, 10.0f32] {
@@ -1864,7 +2423,7 @@ impl GameWorld3D {
                     0.58,
                     1.15,
                     Some(&self.textures.masonry),
-                    WHITE,
+                    Color::from_rgba(220, 226, 238, 255),
                 );
                 draw_cylinder(
                     vec3(bx, 1.26, bz),
@@ -1877,35 +2436,39 @@ impl GameWorld3D {
                 draw_cylinder(
                     vec3(bx, 1.82 + flame_flicker * 0.4, bz),
                     0.02,
-                    0.36 + flame_flicker * 0.15,
-                    0.9 + flame_flicker,
+                    0.36 + flame_flicker * 0.14,
+                    0.92 + flame_flicker,
                     None,
-                    Color::from_rgba(255, 168, 52, 255),
+                    Color::from_rgba(234, 88, 12, 255),
                 );
-                draw_sphere(
-                    vec3(bx, 1.62, bz),
+                draw_cylinder(
+                    vec3(bx, 1.72 + flame_flicker * 0.25, bz),
+                    0.02,
                     0.22,
+                    0.58,
                     None,
-                    Color::from_rgba(255, 232, 140, 255),
+                    Color::from_rgba(251, 146, 60, 255),
                 );
             }
         }
 
-        // 4. Distant Rocky Horizon Peaks (clean atmospheric silhouette, no brick stretching)
+        // 4. Volcanic Rock Horizon Peaks (textured with volcanic.png)
         let peaks = [
-            (-26.0f32, -46.0f32, 14.0f32, 9.0f32),
-            (26.0, -46.0, 16.0, 10.0),
-            (-38.0, -14.0, 13.0, 8.5),
-            (38.0, -14.0, 15.0, 9.5),
+            (-26.0f32, -44.0f32, 14.0f32, 10.5f32),
+            (26.0, -44.0, 16.0, 11.5),
+            (-10.0, -52.0, 11.0, 12.0),
+            (11.0, -54.0, 12.5, 13.0),
+            (-42.0, -18.0, 14.0, 11.0),
+            (42.0, -18.0, 15.0, 11.5),
         ];
         for (px, pz, ph, pr) in peaks {
             draw_cylinder(
-                vec3(px, ph * 0.42 - 3.0, pz),
-                0.25,
+                vec3(px, ph * 0.36 - 2.6, pz),
+                pr * 0.12,
                 pr,
                 ph,
-                None,
-                Color::from_rgba(36, 44, 62, 255),
+                Some(&self.textures.volcanic),
+                Color::from_rgba(148, 156, 178, 255),
             );
         }
 
@@ -1913,7 +2476,7 @@ impl GameWorld3D {
         let t_tint = if self.tower.flash_timer > 0.0 {
             Color::from_rgba(255, 255, 255, 255)
         } else {
-            Color::from_rgba(215, 224, 238, 255)
+            Color::from_rgba(220, 228, 244, 255)
         };
         let tpos = self.tower.pos;
         draw_cylinder(
@@ -1962,13 +2525,12 @@ impl GameWorld3D {
             0.05,
             2.35,
             1.85,
-            None,
-            Color::from_rgba(52, 62, 82, 255),
+            Some(&self.textures.masonry),
+            Color::from_rgba(140, 152, 174, 255),
         );
-        // Upgraded Defense Guard Shield Ring
         if self.tower.defense_lv >= 2 {
             let ring_y = 3.6 + (self.time_elapsed * 2.2).sin() * 0.3;
-            let segs = 20;
+            let segs = 24;
             let rad = 2.85 + (self.tower.defense_lv - 2) as f32 * 0.25;
             for i in 0..segs {
                 let a0 = (i as f32 / segs as f32) * std::f32::consts::TAU + self.time_elapsed * 0.9;
@@ -1981,14 +2543,13 @@ impl GameWorld3D {
                 );
             }
         }
-        // Tower Turret Energy Beam
         if self.tower.turret_beam_timer > 0.0 {
             let origin = tpos + vec3(0.0, core_y, 0.0);
             draw_line_3d(origin, self.tower.turret_beam_target, Color::from_rgba(125, 211, 252, 255));
             draw_sphere(self.tower.turret_beam_target, 0.34, Some(&self.textures.shield), WHITE);
         }
 
-        // 6. Monumental Monster Portal with Aspect-Correct Tiled Masonry
+        // 6. Monumental Monster Portal (photorealistic masonry)
         let pp = self.portal_pos;
         draw_tiled_box(
             pp + vec3(0.0, 0.22, 0.0),
@@ -2034,215 +2595,14 @@ impl GameWorld3D {
             WHITE,
         );
 
-        // 7. Multi-Part Armored Warhammer Monsters (clean box/oriented UVs, no cylinder stretching)
-        for m in &self.monsters {
-            let tex = match m.kind {
-                MonsterKind::Runner => &self.textures.runner,
-                MonsterKind::Spitter => &self.textures.spitter,
-                MonsterKind::Brute => &self.textures.brute,
-                MonsterKind::Overlord => &self.textures.overlord,
-            };
-            let tint = if m.flash_timer > 0.0 {
-                Color::from_rgba(255, 255, 255, 255)
-            } else {
-                Color::from_rgba(248, 248, 252, 255)
-            };
-            let accent = match m.kind {
-                MonsterKind::Runner => Color::from_rgba(249, 115, 22, 255),
-                MonsterKind::Spitter => Color::from_rgba(163, 230, 53, 255),
-                MonsterKind::Brute => Color::from_rgba(218, 168, 78, 255),
-                MonsterKind::Overlord => Color::from_rgba(232, 121, 249, 255),
-            };
-            let (body_h, torso_w, torso_d, head_s) = match m.kind {
-                MonsterKind::Overlord => (1.85, 1.80, 1.05, 0.92),
-                MonsterKind::Brute => (1.42, 1.42, 0.88, 0.72),
-                MonsterKind::Spitter => (1.06, 1.04, 0.68, 0.56),
-                MonsterKind::Runner => (0.94, 0.86, 0.58, 0.50),
-            };
-            let side = vec3(-m.aim_dir.y, 0.0, m.aim_dir.x).normalize_or_zero();
-            let fwd = vec3(m.aim_dir.x, 0.0, m.aim_dir.y).normalize_or_zero();
-            let up = Vec3::Y;
-            let bob = (m.walk_phase * 2.0).sin().abs() * 0.07;
-            let stride = m.walk_phase.sin() * 0.18;
-
-            // Armored legs & greaves
-            let leg_h = body_h * 0.68;
-            for s in [-1.0f32, 1.0f32] {
-                let leg_pos = m.pos
-                    + side * (s * torso_w * 0.28)
-                    + fwd * (s * stride)
-                    + up * (leg_h * 0.5);
-                draw_oriented_box(
-                    leg_pos,
-                    side,
-                    up,
-                    fwd,
-                    vec3(torso_w * 0.16, leg_h * 0.5, torso_d * 0.26),
-                    &self.textures.metal,
-                    tint,
-                );
-                // Faction knee/shin armor plate
-                draw_oriented_box(
-                    leg_pos + fwd * (torso_d * 0.08) + up * (leg_h * 0.12),
-                    side,
-                    up,
-                    fwd,
-                    vec3(torso_w * 0.18, leg_h * 0.28, torso_d * 0.24),
-                    tex,
-                    tint,
-                );
-            }
-
-            // Waist belt & sculpted chest cuirass
-            let waist_y = leg_h + bob;
-            draw_oriented_box(
-                m.pos + up * (waist_y + 0.08),
-                side,
-                up,
-                fwd,
-                vec3(torso_w * 0.44, 0.12, torso_d * 0.42),
-                &self.textures.metal,
-                tint,
-            );
-            let torso_y = waist_y + body_h * 0.5 + 0.10;
-            draw_oriented_box(
-                m.pos + up * torso_y,
-                side,
-                up,
-                fwd,
-                vec3(torso_w * 0.50, body_h * 0.50, torso_d * 0.50),
-                tex,
-                tint,
-            );
-
-            // Iconic oversized Warhammer shoulder pauldrons + arms
-            for s in [-1.0f32, 1.0f32] {
-                let p_center = m.pos
-                    + side * (s * torso_w * 0.64)
-                    + up * (torso_y + body_h * 0.28);
-                draw_oriented_box(
-                    p_center,
-                    side,
-                    up,
-                    fwd,
-                    vec3(torso_w * 0.24, body_h * 0.26, torso_d * 0.44),
-                    tex,
-                    tint,
-                );
-                // Brass trim rim over pauldron
-                draw_oriented_box(
-                    p_center + up * (body_h * 0.22),
-                    side,
-                    up,
-                    fwd,
-                    vec3(torso_w * 0.25, 0.05, torso_d * 0.45),
-                    &self.textures.brass,
-                    tint,
-                );
-                // Armored forearm
-                let arm_pos = m.pos
-                    + side * (s * torso_w * 0.68)
-                    + fwd * (torso_d * 0.22 - s * stride * 0.6)
-                    + up * (torso_y - body_h * 0.05);
-                draw_oriented_box(
-                    arm_pos,
-                    side,
-                    up,
-                    fwd,
-                    vec3(torso_w * 0.14, body_h * 0.30, torso_d * 0.22),
-                    &self.textures.metal,
-                    tint,
-                );
-            }
-
-            // Right-hand signature weapon / daemon blade
-            let wep_pos = m.pos
-                + side * (torso_w * 0.72)
-                + fwd * (torso_d * 0.55)
-                + up * (torso_y + 0.05);
-            match m.kind {
-                MonsterKind::Runner => {
-                    draw_oriented_box(
-                        wep_pos,
-                        side,
-                        up,
-                        fwd,
-                        vec3(0.06, 0.10, 0.55),
-                        &self.textures.brass,
-                        accent,
-                    );
-                }
-                MonsterKind::Spitter => {
-                    draw_oriented_box(
-                        wep_pos,
-                        side,
-                        up,
-                        fwd,
-                        vec3(0.14, 0.14, 0.48),
-                        &self.textures.spitter,
-                        accent,
-                    );
-                }
-                MonsterKind::Brute | MonsterKind::Overlord => {
-                    draw_oriented_box(
-                        wep_pos + up * 0.28,
-                        side,
-                        up,
-                        fwd,
-                        vec3(0.12, 0.72, 0.20),
-                        &self.textures.brass,
-                        tint,
-                    );
-                }
-            }
-
-            // Faceted armored head / helm + glowing eyes
-            let head_y = torso_y + body_h * 0.52 + head_s * 0.52;
-            draw_oriented_box(
-                m.pos + up * head_y + fwd * (torso_d * 0.08),
-                side,
-                up,
-                fwd,
-                vec3(head_s * 0.50, head_s * 0.46, head_s * 0.48),
-                tex,
-                tint,
-            );
-            for es in [-1.0f32, 1.0f32] {
-                let eye_pos = m.pos
-                    + up * (head_y + head_s * 0.06)
-                    + fwd * (torso_d * 0.08 + head_s * 0.48)
-                    + side * (es * head_s * 0.22);
-                draw_sphere(eye_pos, head_s * 0.12, None, accent);
-            }
-
-            // Horns / Chaos crown for Brute & Overlord
-            if m.kind == MonsterKind::Brute || m.kind == MonsterKind::Overlord {
-                let horn_h = if m.kind == MonsterKind::Overlord { 0.85 } else { 0.52 };
-                for hs in [-1.0f32, 1.0f32] {
-                    let hpos = m.pos
-                        + up * (head_y + head_s * 0.46 + horn_h * 0.45)
-                        + side * (hs * head_s * 0.44);
-                    draw_cylinder(hpos, 0.03, 0.12, horn_h, None, Color::from_rgba(220, 174, 78, 255));
-                }
-            }
-            // Daemon Prince wings
-            if m.kind == MonsterKind::Overlord {
-                for ws in [-1.0f32, 1.0f32] {
-                    let wpos = m.pos
-                        + side * (ws * (torso_w * 0.98))
-                        + fwd * (-torso_d * 0.55)
-                        + up * (torso_y + body_h * 0.42);
-                    draw_oriented_box(
-                        wpos,
-                        side,
-                        up,
-                        fwd,
-                        vec3(0.95, 0.72, 0.08),
-                        &self.textures.overlord,
-                        tint,
-                    );
-                }
-            }
+        // 7. Multi-Part Armored Warhammer Monsters (showcase on Title Screen too!)
+        let list = if self.state == GameState::Title {
+            &self.title_monsters
+        } else {
+            &self.monsters
+        };
+        for m in list {
+            self.draw_monster(m);
         }
 
         // 8. Projectiles & Tracers
@@ -2271,12 +2631,173 @@ impl GameWorld3D {
             }
         }
 
-        // 10. First-Person 3D Weapon Viewmodel (in Playing state)
+        // 10. First-Person 3D Weapon Viewmodel (only in active play)
         if self.state == GameState::Playing {
             self.draw_weapon_viewmodel(cam_pos, cam_fwd, cam_right, cam_up);
         }
 
         set_default_camera();
+    }
+
+    fn draw_monster(&self, m: &Monster3D) {
+        let tex = match m.kind {
+            MonsterKind::Runner => &self.textures.runner,
+            MonsterKind::Spitter => &self.textures.spitter,
+            MonsterKind::Brute => &self.textures.brute,
+            MonsterKind::Overlord => &self.textures.overlord,
+        };
+        let tint = if m.flash_timer > 0.0 {
+            Color::from_rgba(255, 255, 255, 255)
+        } else {
+            Color::from_rgba(248, 248, 252, 255)
+        };
+        let accent = match m.kind {
+            MonsterKind::Runner => Color::from_rgba(249, 115, 22, 255),
+            MonsterKind::Spitter => Color::from_rgba(163, 230, 53, 255),
+            MonsterKind::Brute => Color::from_rgba(218, 168, 78, 255),
+            MonsterKind::Overlord => Color::from_rgba(232, 121, 249, 255),
+        };
+        let (body_h, torso_w, torso_d, head_s) = match m.kind {
+            MonsterKind::Overlord => (1.85, 1.80, 1.05, 0.92),
+            MonsterKind::Brute => (1.42, 1.42, 0.88, 0.72),
+            MonsterKind::Spitter => (1.06, 1.04, 0.68, 0.56),
+            MonsterKind::Runner => (0.94, 0.86, 0.58, 0.50),
+        };
+        let side = vec3(-m.aim_dir.y, 0.0, m.aim_dir.x).normalize_or_zero();
+        let fwd = vec3(m.aim_dir.x, 0.0, m.aim_dir.y).normalize_or_zero();
+        let up = Vec3::Y;
+        let bob = (m.walk_phase * 2.0).sin().abs() * 0.07;
+        let stride = m.walk_phase.sin() * 0.18;
+
+        let leg_h = body_h * 0.68;
+        for s in [-1.0f32, 1.0f32] {
+            let leg_pos = m.pos
+                + side * (s * torso_w * 0.28)
+                + fwd * (s * stride)
+                + up * (leg_h * 0.5);
+            draw_oriented_box(
+                leg_pos,
+                side,
+                up,
+                fwd,
+                vec3(torso_w * 0.16, leg_h * 0.5, torso_d * 0.26),
+                &self.textures.metal,
+                tint,
+            );
+            draw_oriented_box(
+                leg_pos + fwd * (torso_d * 0.08) + up * (leg_h * 0.12),
+                side,
+                up,
+                fwd,
+                vec3(torso_w * 0.18, leg_h * 0.28, torso_d * 0.24),
+                tex,
+                tint,
+            );
+        }
+
+        let waist_y = leg_h + bob;
+        draw_oriented_box(
+            m.pos + up * (waist_y + 0.08),
+            side,
+            up,
+            fwd,
+            vec3(torso_w * 0.44, 0.12, torso_d * 0.42),
+            &self.textures.metal,
+            tint,
+        );
+        let torso_y = waist_y + body_h * 0.5 + 0.10;
+        draw_oriented_box(
+            m.pos + up * torso_y,
+            side,
+            up,
+            fwd,
+            vec3(torso_w * 0.50, body_h * 0.50, torso_d * 0.50),
+            tex,
+            tint,
+        );
+
+        for s in [-1.0f32, 1.0f32] {
+            let p_center = m.pos + side * (s * torso_w * 0.64) + up * (torso_y + body_h * 0.28);
+            draw_oriented_box(
+                p_center,
+                side,
+                up,
+                fwd,
+                vec3(torso_w * 0.24, body_h * 0.26, torso_d * 0.44),
+                tex,
+                tint,
+            );
+            draw_oriented_box(
+                p_center + up * (body_h * 0.22),
+                side,
+                up,
+                fwd,
+                vec3(torso_w * 0.25, 0.05, torso_d * 0.45),
+                &self.textures.brass,
+                tint,
+            );
+            let arm_pos = m.pos
+                + side * (s * torso_w * 0.68)
+                + fwd * (torso_d * 0.22 - s * stride * 0.6)
+                + up * (torso_y - body_h * 0.05);
+            draw_oriented_box(
+                arm_pos,
+                side,
+                up,
+                fwd,
+                vec3(torso_w * 0.14, body_h * 0.30, torso_d * 0.22),
+                &self.textures.metal,
+                tint,
+            );
+        }
+
+        let wep_pos = m.pos + side * (torso_w * 0.72) + fwd * (torso_d * 0.55) + up * (torso_y + 0.05);
+        match m.kind {
+            MonsterKind::Runner => {
+                draw_oriented_box(wep_pos, side, up, fwd, vec3(0.06, 0.10, 0.55), &self.textures.brass, accent);
+            }
+            MonsterKind::Spitter => {
+                draw_oriented_box(wep_pos, side, up, fwd, vec3(0.14, 0.14, 0.48), &self.textures.spitter, accent);
+            }
+            MonsterKind::Brute | MonsterKind::Overlord => {
+                draw_oriented_box(wep_pos + up * 0.28, side, up, fwd, vec3(0.12, 0.72, 0.20), &self.textures.brass, tint);
+            }
+        }
+
+        let head_y = torso_y + body_h * 0.52 + head_s * 0.52;
+        draw_oriented_box(
+            m.pos + up * head_y + fwd * (torso_d * 0.08),
+            side,
+            up,
+            fwd,
+            vec3(head_s * 0.50, head_s * 0.46, head_s * 0.48),
+            tex,
+            tint,
+        );
+        for es in [-1.0f32, 1.0f32] {
+            let eye_pos = m.pos
+                + up * (head_y + head_s * 0.06)
+                + fwd * (torso_d * 0.08 + head_s * 0.48)
+                + side * (es * head_s * 0.22);
+            draw_sphere(eye_pos, head_s * 0.12, None, accent);
+        }
+
+        if m.kind == MonsterKind::Brute || m.kind == MonsterKind::Overlord {
+            let horn_h = if m.kind == MonsterKind::Overlord { 0.85 } else { 0.52 };
+            for hs in [-1.0f32, 1.0f32] {
+                let hpos = m.pos + up * (head_y + head_s * 0.46 + horn_h * 0.45) + side * (hs * head_s * 0.44);
+                draw_cylinder(hpos, 0.03, 0.12, horn_h, None, Color::from_rgba(220, 174, 78, 255));
+            }
+        }
+        if m.kind == MonsterKind::Overlord {
+            for ws in [-1.0f32, 1.0f32] {
+                let wpos = m.pos
+                    + side * (ws * (torso_w * 0.98))
+                    + fwd * (-torso_d * 0.55)
+                    + up * (torso_y + body_h * 0.42);
+                draw_oriented_box(wpos, side, up, fwd, vec3(0.95, 0.72, 0.08), &self.textures.overlord, tint);
+            }
+        }
     }
 
     fn draw_weapon_viewmodel(&self, cam_pos: Vec3, fwd: Vec3, right: Vec3, up: Vec3) {
@@ -2302,27 +2823,8 @@ impl GameWorld3D {
                 let kright = kup.cross(fwd).normalize();
                 let kfwd = kright.cross(kup).normalize();
 
-                // Grip
-                draw_oriented_box(
-                    kbase - kup * 0.07,
-                    kright,
-                    kup,
-                    kfwd,
-                    vec3(0.019, 0.072, 0.022),
-                    &self.textures.grip,
-                    WHITE,
-                );
-                // Brass guard
-                draw_oriented_box(
-                    kbase + kup * 0.006,
-                    kright,
-                    kup,
-                    kfwd,
-                    vec3(0.018, 0.011, 0.044),
-                    &self.textures.brass,
-                    WHITE,
-                );
-                // Brushed steel blade
+                draw_oriented_box(kbase - kup * 0.07, kright, kup, kfwd, vec3(0.019, 0.072, 0.022), &self.textures.grip, WHITE);
+                draw_oriented_box(kbase + kup * 0.006, kright, kup, kfwd, vec3(0.018, 0.011, 0.044), &self.textures.brass, WHITE);
                 draw_oriented_box(
                     kbase + kup * 0.105,
                     kright,
@@ -2334,7 +2836,6 @@ impl GameWorld3D {
                 );
             }
             WeaponId::Pistol => {
-                // Grip
                 draw_oriented_box(
                     base - up * 0.055 - fwd * 0.03,
                     right,
@@ -2344,17 +2845,7 @@ impl GameWorld3D {
                     &self.textures.grip,
                     WHITE,
                 );
-                // Slide / barrel
-                draw_oriented_box(
-                    base + up * 0.022 + fwd * 0.055,
-                    right,
-                    up,
-                    fwd,
-                    vec3(0.022, 0.024, 0.115),
-                    &self.textures.metal,
-                    WHITE,
-                );
-                // Front sight glow
+                draw_oriented_box(base + up * 0.022 + fwd * 0.055, right, up, fwd, vec3(0.022, 0.024, 0.115), &self.textures.metal, WHITE);
                 draw_oriented_box(
                     base + up * 0.05 + fwd * 0.155,
                     right,
@@ -2365,16 +2856,10 @@ impl GameWorld3D {
                     Color::from_rgba(52, 211, 153, 255),
                 );
                 if self.muzzle_flash_timer > 0.0 {
-                    draw_sphere(
-                        base + up * 0.022 + fwd * 0.22,
-                        0.065,
-                        None,
-                        Color::from_rgba(254, 240, 138, 255),
-                    );
+                    draw_sphere(base + up * 0.022 + fwd * 0.22, 0.065, None, Color::from_rgba(254, 240, 138, 255));
                 }
             }
             WeaponId::Rifle => {
-                // Receiver
                 draw_oriented_box(
                     base + up * 0.01 + fwd * 0.08,
                     right,
@@ -2384,26 +2869,8 @@ impl GameWorld3D {
                     &self.textures.metal,
                     Color::from_rgba(180, 188, 204, 255),
                 );
-                // Handguard & brass rail
-                draw_oriented_box(
-                    base + up * 0.012 + fwd * 0.26,
-                    right,
-                    up,
-                    fwd,
-                    vec3(0.022, 0.024, 0.11),
-                    &self.textures.grip,
-                    WHITE,
-                );
-                draw_oriented_box(
-                    base + up * 0.048 + fwd * 0.11,
-                    right,
-                    up,
-                    fwd,
-                    vec3(0.016, 0.008, 0.14),
-                    &self.textures.brass,
-                    WHITE,
-                );
-                // Barrel
+                draw_oriented_box(base + up * 0.012 + fwd * 0.26, right, up, fwd, vec3(0.022, 0.024, 0.11), &self.textures.grip, WHITE);
+                draw_oriented_box(base + up * 0.048 + fwd * 0.11, right, up, fwd, vec3(0.016, 0.008, 0.14), &self.textures.brass, WHITE);
                 draw_oriented_box(
                     base + up * 0.015 + fwd * 0.39,
                     right,
@@ -2413,7 +2880,6 @@ impl GameWorld3D {
                     &self.textures.metal,
                     Color::from_rgba(120, 128, 145, 255),
                 );
-                // Magazine
                 draw_oriented_box(
                     base - up * 0.065 + fwd * 0.14,
                     right,
@@ -2424,12 +2890,7 @@ impl GameWorld3D {
                     WHITE,
                 );
                 if self.muzzle_flash_timer > 0.0 {
-                    draw_sphere(
-                        base + up * 0.015 + fwd * 0.54,
-                        0.085,
-                        None,
-                        Color::from_rgba(254, 240, 138, 255),
-                    );
+                    draw_sphere(base + up * 0.015 + fwd * 0.54, 0.085, None, Color::from_rgba(254, 240, 138, 255));
                 }
             }
         }
@@ -2437,7 +2898,6 @@ impl GameWorld3D {
 
     fn draw_ui_text(&self, text: &str, x: f32, y: f32, size: f32, color: Color) {
         let font_size = size.round().max(10.0) as u16;
-        // Subtle drop shadow for crisp contrast against 3D scene
         draw_text_ex(
             text,
             x + 1.5,
@@ -2483,95 +2943,185 @@ impl GameWorld3D {
         let (mx, my) = mouse_position();
         let hovered = enabled && rect.contains(vec2(mx, my));
         let fill = if !enabled {
-            Color::from_rgba(24, 28, 38, 200)
+            Color::from_rgba(24, 28, 38, 215)
         } else if hovered {
             hover_bg
         } else {
             bg
         };
         let bcol = if !enabled {
-            Color::from_rgba(52, 60, 76, 255)
+            Color::from_rgba(44, 52, 68, 255)
         } else if hovered {
             WHITE
         } else {
             border
         };
         let tcol = if !enabled {
-            Color::from_rgba(120, 130, 148, 255)
+            Color::from_rgba(104, 116, 136, 255)
         } else {
             text_col
         };
 
         draw_rectangle(rect.x, rect.y, rect.w, rect.h, fill);
-        draw_rectangle_lines(
-            rect.x,
-            rect.y,
-            rect.w,
-            rect.h,
-            if hovered { 2.5 } else { 1.5 },
-            bcol,
-        );
-        let font_size = font_size_f.round().max(12.0) as u16;
+        draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, if hovered { 2.0 } else { 1.2 }, bcol);
+        let font_size = font_size_f.round().max(11.0) as u16;
         let dim = measure_text(label, self.font.as_ref(), font_size, 1.0);
         let tx = rect.x + (rect.w - dim.width) * 0.5;
-        let ty = rect.y + rect.h * 0.5 + font_size_f * 0.32;
+        let ty = rect.y + rect.h * 0.5 + font_size_f * 0.34;
         self.draw_ui_text(label, tx, ty, font_size_f, tcol);
     }
 
-    fn draw_shop_row(
+    fn draw_weapon_showcase_card(
         &self,
         rect: Rect,
+        btn: Rect,
+        tex: &Texture2D,
         key_hint: &str,
         title: &str,
-        price_label: &str,
-        accent: Color,
-        can_buy: bool,
+        owned: bool,
+        lv: u32,
+        buy_cost: u32,
+        ammo_cost: u32,
+        ammo_pack: i32,
+        dmg: i32,
+        mag: i32,
+        reload_s: &str,
+        desc: &str,
     ) {
-        let (mx, my) = mouse_position();
-        let hovered = can_buy && rect.contains(vec2(mx, my));
-        let bg = if hovered {
-            Color::from_rgba(40, 50, 68, 250)
-        } else if can_buy {
-            Color::from_rgba(28, 35, 48, 240)
-        } else {
-            Color::from_rgba(22, 26, 36, 210)
-        };
-        let border = if hovered {
-            accent
-        } else if can_buy {
-            Color::from_rgba(74, 88, 112, 255)
-        } else {
-            Color::from_rgba(48, 56, 70, 255)
-        };
-
-        draw_rectangle(rect.x, rect.y, rect.w, rect.h, bg);
-        draw_rectangle(rect.x, rect.y, 4.0, rect.h, if can_buy { accent } else { Color::from_rgba(68, 76, 92, 255) });
-        draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, if hovered { 2.0 } else { 1.0 }, border);
-
-        let text_y = rect.y + rect.h * 0.5 + 6.5;
+        draw_rectangle(rect.x, rect.y, rect.w, rect.h, Color::from_rgba(20, 25, 35, 255));
+        let art_h = (rect.h * 0.52).min(196.0);
+        draw_texture_covered(tex, Rect::new(rect.x, rect.y, rect.w, art_h), WHITE);
+        // Dark contrast scrim at bottom of artwork so gold/white title always pops
+        draw_vertical_gradient(
+            rect.x,
+            rect.y + art_h * 0.38,
+            rect.w,
+            art_h * 0.62,
+            Color::from_rgba(14, 18, 26, 15),
+            Color::from_rgba(20, 25, 35, 250),
+            12,
+        );
         self.draw_ui_text(
-            key_hint,
+            &format!("{} · Ур. {}/4", key_hint, if owned { lv } else { 0 }),
             rect.x + 14.0,
-            text_y,
-            18.0,
-            if can_buy { accent } else { Color::from_rgba(110, 120, 138, 255) },
+            rect.y + art_h - 32.0,
+            13.0,
+            Color::from_rgba(200, 150, 62, 255),
         );
-        self.draw_ui_text(
-            title,
-            rect.x + 54.0,
-            text_y,
-            19.0,
-            if can_buy { WHITE } else { Color::from_rgba(148, 158, 176, 255) },
-        );
-
-        let psize = 18.0;
-        let pw = measure_text(price_label, self.font.as_ref(), psize as u16, 1.0).width;
-        let pcol = if can_buy {
-            GOLD
+        self.draw_ui_text(title, rect.x + 14.0, rect.y + art_h - 10.0, 20.0, WHITE);
+        let badge = if owned {
+            "В арсенале".to_owned()
         } else {
-            Color::from_rgba(130, 140, 158, 255)
+            format!("{} зол.", buy_cost)
         };
-        self.draw_ui_text(price_label, rect.x + rect.w - pw - 16.0, text_y, psize, pcol);
+        let bw = measure_text(&badge, self.font.as_ref(), 14, 1.0).width;
+        self.draw_ui_text(&badge, rect.x + rect.w - bw - 14.0, rect.y + art_h - 12.0, 14.0, Color::from_rgba(253, 230, 138, 255));
+
+        if rect.h >= 210.0 {
+            self.draw_ui_text(desc, rect.x + 14.0, rect.y + art_h + 20.0, 12.5, Color::from_rgba(154, 164, 182, 255));
+            let stat_y = rect.y + art_h + 36.0;
+            if stat_y + 30.0 < btn.y {
+                let sw = (rect.w - 28.0) / 3.0;
+                draw_line(rect.x + 14.0, stat_y, rect.x + rect.w - 14.0, stat_y, 1.0, Color::from_rgba(36, 43, 58, 255));
+                let stats = [("Урон", format!("{}", dmg)), ("Обойма", format!("{}", mag)), ("Перезаряд", reload_s.to_owned())];
+                for (i, (label, val)) in stats.iter().enumerate() {
+                    let sx = rect.x + 14.0 + i as f32 * sw + sw * 0.5;
+                    let lw = measure_text(label, self.font.as_ref(), 11, 1.0).width;
+                    let vw = measure_text(val, self.font.as_ref(), 14, 1.0).width;
+                    self.draw_ui_text(label, sx - lw * 0.5, stat_y + 16.0, 11.0, Color::from_rgba(123, 134, 156, 255));
+                    self.draw_ui_text(val, sx - vw * 0.5, stat_y + 34.0, 14.0, WHITE);
+                }
+            }
+        }
+
+        if !owned {
+            let can = self.player.gold >= buy_cost;
+            let lbl = if can {
+                format!("Купить · {} зол.", buy_cost)
+            } else {
+                format!("Не хватает {} зол.", buy_cost - self.player.gold)
+            };
+            self.draw_ui_button(
+                btn,
+                &lbl,
+                14.0,
+                Color::from_rgba(217, 83, 38, 255),
+                Color::from_rgba(194, 69, 28, 255),
+                Color::from_rgba(245, 158, 11, 150),
+                WHITE,
+                can,
+            );
+        } else {
+            let can = self.player.gold >= ammo_cost;
+            self.draw_ui_button(
+                btn,
+                &format!("+{} патронов · {} зол.", ammo_pack, ammo_cost),
+                13.5,
+                Color::from_rgba(32, 26, 17, 255),
+                Color::from_rgba(48, 38, 22, 255),
+                Color::from_rgba(200, 150, 62, 180),
+                Color::from_rgba(253, 230, 138, 255),
+                can,
+            );
+        }
+        draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 1.2, Color::from_rgba(43, 51, 68, 255));
+    }
+
+    fn draw_upgrade_card(
+        &self,
+        rect: Rect,
+        btn: Rect,
+        tex: Option<&Texture2D>,
+        title: &str,
+        owned: bool,
+        lv: u32,
+        cost: Option<u32>,
+        stat_line: &str,
+    ) {
+        draw_rectangle(rect.x, rect.y, rect.w, rect.h, Color::from_rgba(20, 25, 35, 255));
+        let show_art = rect.h >= 190.0;
+        let mut cursor_y = rect.y + 14.0;
+        if show_art {
+            let art_r = Rect::new(rect.x + 12.0, cursor_y, rect.w - 24.0, 96.0);
+            draw_rectangle(art_r.x, art_r.y, art_r.w, art_r.h, Color::from_rgba(14, 18, 26, 255));
+            if let Some(t) = tex {
+                let tint = if owned { WHITE } else { Color::from_rgba(120, 128, 140, 140) };
+                draw_texture_covered(t, art_r, tint);
+            } else {
+                draw_knife_emblem(art_r.x + art_r.w * 0.5, art_r.y + art_r.h * 0.5);
+            }
+            cursor_y += 114.0;
+        }
+        self.draw_ui_text(title, rect.x + 14.0, cursor_y + 6.0, 16.0, WHITE);
+        let lv_txt = format!("Ур. {}/4", if owned { lv } else { 0 });
+        let lw = measure_text(&lv_txt, self.font.as_ref(), 13, 1.0).width;
+        self.draw_ui_text(&lv_txt, rect.x + rect.w - lw - 14.0, cursor_y + 6.0, 13.0, Color::from_rgba(56, 189, 248, 255));
+        draw_level_pips(
+            rect.x + 14.0,
+            cursor_y + 16.0,
+            rect.w - 28.0,
+            if owned { lv } else { 0 },
+            4,
+            Color::from_rgba(56, 189, 248, 255),
+        );
+        self.draw_ui_text(stat_line, rect.x + 14.0, cursor_y + 42.0, 12.5, Color::from_rgba(154, 164, 182, 255));
+
+        let (label, can) = match (owned, cost) {
+            (false, _) => ("Сначала купите".to_owned(), false),
+            (true, None) => ("Макс. уровень".to_owned(), false),
+            (true, Some(c)) => (format!("Улучшить · {} зол.", c), self.player.gold >= c),
+        };
+        self.draw_ui_button(
+            btn,
+            &label,
+            13.0,
+            Color::from_rgba(28, 36, 52, 255),
+            Color::from_rgba(38, 50, 72, 255),
+            Color::from_rgba(59, 71, 94, 255),
+            WHITE,
+            can,
+        );
+        draw_rectangle_lines(rect.x, rect.y, rect.w, rect.h, 1.2, Color::from_rgba(42, 50, 66, 255));
     }
 
     pub fn draw_hud_2d(&self) {
@@ -2580,13 +3130,23 @@ impl GameWorld3D {
 
         match self.state {
             GameState::Title => {
-                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(10, 14, 22, 185));
+                // Asymmetric left-third dark scrim (exposes live 3D Bastion & Portal on right)
+                draw_horizontal_gradient(
+                    0.0,
+                    0.0,
+                    sw * 0.72,
+                    sh,
+                    Color::from_rgba(8, 10, 16, 242),
+                    Color::from_rgba(9, 12, 19, 0),
+                    24,
+                );
                 if self.in_settings {
-                    self.draw_ui_text_centered("НАСТРОЙКИ", sh * 0.30, 42.0, WHITE);
+                    draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(8, 10, 16, 175));
+                    self.draw_ui_text_centered("НАСТРОЙКИ", sh * 0.30, 40.0, WHITE);
                     self.draw_ui_text_centered(
                         "Чувствительность мыши",
                         sh * 0.42,
-                        22.0,
+                        20.0,
                         Color::from_rgba(186, 198, 218, 255),
                     );
                     let [minus_r, plus_r, back_r] = settings_btn_rects(sw, sh);
@@ -2594,8 +3154,8 @@ impl GameWorld3D {
                         minus_r,
                         "-",
                         28.0,
-                        Color::from_rgba(32, 42, 58, 240),
-                        Color::from_rgba(52, 68, 92, 250),
+                        Color::from_rgba(26, 34, 48, 245),
+                        Color::from_rgba(44, 58, 82, 255),
                         SKYBLUE,
                         WHITE,
                         self.mouse_sens > 0.41,
@@ -2610,8 +3170,8 @@ impl GameWorld3D {
                         plus_r,
                         "+",
                         28.0,
-                        Color::from_rgba(32, 42, 58, 240),
-                        Color::from_rgba(52, 68, 92, 250),
+                        Color::from_rgba(26, 34, 48, 245),
+                        Color::from_rgba(44, 58, 82, 255),
                         SKYBLUE,
                         WHITE,
                         self.mouse_sens < 2.19,
@@ -2619,70 +3179,170 @@ impl GameWorld3D {
                     self.draw_ui_button(
                         back_r,
                         "Назад  [ESC]",
-                        22.0,
-                        Color::from_rgba(36, 44, 60, 245),
-                        Color::from_rgba(62, 74, 98, 255),
-                        ORANGE,
+                        20.0,
+                        Color::from_rgba(32, 40, 56, 245),
+                        Color::from_rgba(52, 64, 88, 255),
+                        Color::from_rgba(217, 83, 38, 255),
                         WHITE,
                         true,
                     );
                 } else {
-                    self.draw_ui_text_centered("СТРАЖ БАШНИ 3D", sh * 0.27, 48.0, WHITE);
+                    let bx = (sw * 0.055).max(32.0);
+                    self.draw_ui_text(
+                        "Оборона башни от 1-го лица · Warhammer Dark Fantasy",
+                        bx,
+                        42.0,
+                        14.0,
+                        Color::from_rgba(154, 164, 182, 255),
+                    );
                     if self.best_score > 0 {
-                        self.draw_ui_text_centered(
-                            &format!("Лучший счёт: {}", self.best_score),
-                            sh * 0.35,
-                            20.0,
-                            GOLD,
-                        );
+                        let bs = format!("Рекорд · {}", self.best_score);
+                        let bsw = measure_text(&bs, self.font.as_ref(), 14, 1.0).width;
+                        self.draw_ui_text(&bs, sw - bsw - 34.0, 42.0, 14.0, Color::from_rgba(253, 230, 138, 255));
                     }
+
+                    let title_y = (sh * 0.34).max(200.0);
+                    draw_bastion_crest(bx + 32.0, title_y - 72.0, 32.0);
+                    draw_line(bx + 78.0, title_y - 72.0, bx + 168.0, title_y - 72.0, 1.5, Color::from_rgba(200, 150, 62, 165));
+
+                    self.draw_ui_text("Страж", bx, title_y, 50.0, Color::from_rgba(243, 239, 230, 255));
+                    self.draw_ui_text("Башни 3D", bx, title_y + 52.0, 50.0, Color::from_rgba(243, 239, 230, 255));
+                    self.draw_ui_text(
+                        "Удержите бастион перед ордами Варпа: сражайтесь с ножом,",
+                        bx,
+                        title_y + 88.0,
+                        15.0,
+                        Color::from_rgba(188, 197, 211, 255),
+                    );
+                    self.draw_ui_text(
+                        "пистолетом и автоматом, укрепляйте защиту в магазине.",
+                        bx,
+                        title_y + 108.0,
+                        15.0,
+                        Color::from_rgba(188, 197, 211, 255),
+                    );
+
                     let [new_r, cont_r, set_r] = title_btn_rects(sw, sh);
                     self.draw_ui_button(
                         new_r,
-                        "Создать новую игру",
-                        23.0,
-                        Color::from_rgba(180, 72, 28, 240),
-                        Color::from_rgba(220, 96, 38, 255),
-                        Color::from_rgba(251, 146, 60, 255),
+                        "Создать новую игру   [Enter]",
+                        18.0,
+                        Color::from_rgba(217, 83, 38, 255),
+                        Color::from_rgba(194, 69, 28, 255),
+                        Color::from_rgba(245, 158, 11, 140),
                         WHITE,
                         true,
                     );
+                    let cont_label = if self.has_save {
+                        format!("Продолжить · Волна {} · {} зол.", self.wave, self.player.gold)
+                    } else {
+                        "Продолжить · нет сохранения".to_owned()
+                    };
                     self.draw_ui_button(
                         cont_r,
-                        if self.has_save {
-                            "Продолжить"
-                        } else {
-                            "Продолжить (нет сохранения)"
-                        },
-                        21.0,
-                        Color::from_rgba(38, 48, 66, 240),
-                        Color::from_rgba(58, 72, 98, 255),
-                        GOLD,
-                        GOLD,
+                        &cont_label,
+                        15.5,
+                        Color::from_rgba(21, 24, 32, 238),
+                        Color::from_rgba(32, 36, 48, 250),
+                        Color::from_rgba(200, 150, 62, 165),
+                        Color::from_rgba(253, 230, 138, 255),
                         self.has_save,
                     );
                     self.draw_ui_button(
                         set_r,
                         "Настройки",
-                        21.0,
-                        Color::from_rgba(32, 42, 58, 240),
-                        Color::from_rgba(50, 66, 92, 255),
-                        SKYBLUE,
-                        SKYBLUE,
+                        15.0,
+                        Color::from_rgba(19, 23, 32, 238),
+                        Color::from_rgba(30, 38, 52, 250),
+                        Color::from_rgba(47, 55, 71, 255),
+                        Color::from_rgba(229, 224, 213, 255),
                         true,
                     );
-                    self.draw_ui_text_centered(
-                        "WASD Движение · Мышь Обзор · B Магазин · G Старт волны · R Перезарядка",
-                        sh * 0.89,
-                        17.0,
-                        Color::from_rgba(170, 182, 200, 255),
+
+                    self.draw_ui_text(
+                        "WASD Движение · Мышь Обзор · ЛКМ Атака · B Магазин · G Старт волны · R Перезарядка",
+                        bx,
+                        sh - 30.0,
+                        13.5,
+                        Color::from_rgba(154, 164, 182, 255),
                     );
                 }
+            }
+            GameState::Cutscene => {
+                let p = clamp01(self.cutscene_elapsed / CUTSCENE_DURATION);
+                let bars_f = smoothstep(0.0, 0.04, p) * (1.0 - smoothstep(0.89, 1.0, p));
+                let title_in = smoothstep(0.01, 0.11, p);
+                let title_out = 1.0 - smoothstep(0.78, 0.91, p);
+                let title_a = title_in * title_out;
+                let sub_a = smoothstep(0.09, 0.21, p) * title_out;
+
+                // Subtle top-sky darkening behind greeting so Bastion & Portal remain unobstructed
+                draw_vertical_gradient(
+                    0.0,
+                    0.0,
+                    sw,
+                    sh * 0.56,
+                    Color::from_rgba(6, 8, 14, (145.0 * title_a.max(0.25)) as u8),
+                    Color::from_rgba(6, 8, 14, 0),
+                    14,
+                );
+
+                let bar_h = (sh * 0.09).clamp(54.0, 82.0);
+                let top_y = (bars_f - 1.0) * bar_h;
+                let bot_y = sh - bars_f * bar_h;
+                draw_rectangle(0.0, top_y, sw, bar_h, Color::from_rgba(6, 8, 14, 255));
+                draw_rectangle(0.0, bot_y, sw, bar_h, Color::from_rgba(6, 8, 14, 255));
+
+                // Progress hairline along top edge of bottom letterbox bar
+                draw_rectangle(0.0, bot_y, sw, 2.5, Color::from_rgba(26, 32, 48, 255));
+                draw_rectangle(0.0, bot_y, sw * p, 2.5, Color::from_rgba(234, 148, 40, 255));
+
+                // Upper-sky greeting lockup
+                let shift_y = (1.0 - title_in) * 14.0 - (1.0 - title_out) * 10.0;
+                let kicker_y = bar_h + sh * 0.07 + shift_y;
+                let cx = sw * 0.5;
+                let kcol = Color::from_rgba(229, 193, 120, (title_a * 255.0) as u8);
+                let kw = measure_text("ЖЕЛЕЗНЫЙ БАСТИОН", self.font.as_ref(), 14, 1.0).width;
+                draw_line(cx - kw * 0.5 - 78.0, kicker_y - 5.0, cx - kw * 0.5 - 18.0, kicker_y - 5.0, 1.4, kcol);
+                draw_line(cx + kw * 0.5 + 18.0, kicker_y - 5.0, cx + kw * 0.5 + 78.0, kicker_y - 5.0, 1.4, kcol);
+                self.draw_ui_text_centered("ЖЕЛЕЗНЫЙ БАСТИОН", kicker_y, 14.0, kcol);
+
+                self.draw_ui_text_centered(
+                    "Добро пожаловать, воин",
+                    kicker_y + 58.0,
+                    50.0,
+                    Color::from_rgba(247, 243, 234, (title_a * 255.0) as u8),
+                );
+                self.draw_ui_text_centered(
+                    "Портал Варпа пробудился. Удержите башню любой ценой.",
+                    kicker_y + 92.0,
+                    18.0,
+                    Color::from_rgba(212, 220, 232, (sub_a * 255.0) as u8),
+                );
+
+                // Bottom bar label & clickable Skip button
+                self.draw_ui_text(
+                    "Вступительная сцена · Волна 1",
+                    28.0,
+                    bot_y + bar_h * 0.5 + 5.0,
+                    13.5,
+                    Color::from_rgba(140, 150, 168, 255),
+                );
+                let skip_r = cutscene_skip_rect(sw, sh);
+                self.draw_ui_button(
+                    Rect::new(skip_r.x, bot_y + (bar_h - skip_r.h) * 0.5, skip_r.w, skip_r.h),
+                    "Пропустить  [Enter / Esc]",
+                    13.5,
+                    Color::from_rgba(18, 23, 33, 255),
+                    Color::from_rgba(32, 39, 54, 255),
+                    Color::from_rgba(200, 150, 62, 180),
+                    Color::from_rgba(229, 224, 213, 255),
+                    true,
+                );
             }
             GameState::Playing => {
                 let cx = sw * 0.5;
                 let cy = sh * 0.5;
-                // Crisp FPS Crosshair locked at screen center
                 draw_rectangle(cx - 1.5, cy - 1.5, 3.0, 3.0, WHITE);
                 draw_line(cx - 12.0, cy, cx - 4.0, cy, 2.0, WHITE);
                 draw_line(cx + 4.0, cy, cx + 12.0, cy, 2.0, WHITE);
@@ -2697,61 +3357,37 @@ impl GameWorld3D {
                     draw_line(cx + 9.0, cy + 9.0, cx + 3.0, cy + 3.0, 2.5, hcol);
                 }
 
-                // Top-left: Tower HP bar + Player HP bar + Gold
                 let tower_pct = (self.tower.hp as f32 / self.tower.max_hp as f32).clamp(0.0, 1.0);
                 self.draw_ui_text(
-                    &format!(
-                        "БАШНЯ Ур.{}  {}/{}",
-                        self.tower.defense_lv, self.tower.hp, self.tower.max_hp
-                    ),
+                    &format!("БАШНЯ Ур.{}  {}/{}", self.tower.defense_lv, self.tower.hp, self.tower.max_hp),
                     24.0,
                     30.0,
-                    18.0,
+                    17.0,
                     SKYBLUE,
                 );
-                draw_rectangle(24.0, 36.0, 190.0, 9.0, Color::from_rgba(22, 27, 36, 230));
-                draw_rectangle(
-                    24.0,
-                    36.0,
-                    190.0 * tower_pct,
-                    9.0,
-                    if tower_pct > 0.35 { SKYBLUE } else { RED },
-                );
+                draw_rectangle(24.0, 36.0, 196.0, 8.0, Color::from_rgba(18, 22, 32, 230));
+                draw_rectangle(24.0, 36.0, 196.0 * tower_pct, 8.0, if tower_pct > 0.35 { SKYBLUE } else { RED });
 
-                let player_pct =
-                    (self.player.hp as f32 / self.player.max_hp as f32).clamp(0.0, 1.0);
+                let player_pct = (self.player.hp as f32 / self.player.max_hp as f32).clamp(0.0, 1.0);
                 self.draw_ui_text(
                     &format!("СТРАЖ  {}/{}", self.player.hp, self.player.max_hp),
                     24.0,
                     66.0,
-                    18.0,
+                    17.0,
                     Color::from_rgba(253, 186, 116, 255),
                 );
-                draw_rectangle(24.0, 72.0, 190.0, 8.0, Color::from_rgba(22, 27, 36, 230));
-                draw_rectangle(
-                    24.0,
-                    72.0,
-                    190.0 * player_pct,
-                    8.0,
-                    if player_pct > 0.35 { ORANGE } else { RED },
-                );
+                draw_rectangle(24.0, 72.0, 196.0, 8.0, Color::from_rgba(18, 22, 32, 230));
+                draw_rectangle(24.0, 72.0, 196.0 * player_pct, 8.0, if player_pct > 0.35 { ORANGE } else { RED });
 
-                self.draw_ui_text(
-                    &format!("ЗОЛОТО: {}", self.player.gold),
-                    24.0,
-                    102.0,
-                    20.0,
-                    GOLD,
-                );
+                self.draw_ui_text(&format!("ЗОЛОТО  {}", self.player.gold), 24.0, 102.0, 19.0, GOLD);
 
-                // Top-right: Wave / Enemies / Score / Shop hint
                 let enemies_left = self.monsters.len() + self.spawn_queue.len();
                 let right = format!(
                     "ВОЛНА {}/5   ВРАГИ {}   СЧЁТ {}   [B] Магазин",
                     self.wave, enemies_left, self.score
                 );
-                let rw = measure_text(&right, self.font.as_ref(), 20, 1.0).width;
-                self.draw_ui_text(&right, sw - rw - 24.0, 32.0, 20.0, WHITE);
+                let rw = measure_text(&right, self.font.as_ref(), 18, 1.0).width;
+                self.draw_ui_text(&right, sw - rw - 24.0, 32.0, 18.0, WHITE);
 
                 if self.in_prep {
                     let secs = self.prep_timer.ceil().max(0.0) as u32;
@@ -2760,229 +3396,344 @@ impl GameWorld3D {
                     let bonus = (secs / 3).min(60);
                     self.draw_ui_text_centered(
                         &format!(
-                            "ВОЛНА {} ЧЕРЕЗ {:02}:{:02}  ·  [G] Начать заранее (+{} зол.)",
+                            "ВОЛНА {} ЧЕРЕЗ {:02}:{:02} · [G] Начать заранее (+{} зол.)",
                             self.wave + 1,
                             mm,
                             ss,
                             bonus
                         ),
-                        40.0,
-                        22.0,
+                        38.0,
+                        20.0,
                         SKYBLUE,
                     );
                 }
 
-                // Reload progress bar
                 if self.player.reload_timer > 0.0 && self.player.reload_duration > 0.0 {
                     let prog = 1.0 - (self.player.reload_timer / self.player.reload_duration);
-                    self.draw_ui_text_centered("ПЕРЕЗАРЯДКА...", sh - 102.0, 18.0, GOLD);
-                    draw_rectangle(cx - 80.0, sh - 92.0, 160.0, 6.0, Color::from_rgba(22, 27, 36, 230));
+                    self.draw_ui_text_centered("ПЕРЕЗАРЯДКА...", sh - 102.0, 16.0, GOLD);
+                    draw_rectangle(cx - 80.0, sh - 92.0, 160.0, 6.0, Color::from_rgba(18, 22, 32, 230));
                     draw_rectangle(cx - 80.0, sh - 92.0, 160.0 * prog.clamp(0.0, 1.0), 6.0, GOLD);
                 }
 
-                // Bottom Weapon Dock
-                let ammo_str = match self.player.active_weapon {
-                    WeaponId::Knife => format!("[1] Нож Ур.{}  (∞)", self.player.knife_lv),
-                    WeaponId::Pistol => format!(
-                        "[2] Пистолет Ур.{}  ({}/{})",
-                        self.player.pistol_lv, self.player.ammo_pistol, self.player.reserve_pistol
+                // Bottom weapon slots bar
+                let slot_w = 122.0;
+                let slot_gap = 10.0;
+                let dock_x = cx - (slot_w * 3.0 + slot_gap * 2.0) * 0.5;
+                let dock_y = sh - 66.0;
+                let slots = [
+                    ("[1] Нож", "беск.".to_owned(), self.player.active_weapon == WeaponId::Knife, true),
+                    (
+                        "[2] Пистолет",
+                        if self.player.has_pistol {
+                            format!("{}/{}", self.player.ammo_pistol, self.player.reserve_pistol)
+                        } else {
+                            "140 зол.".to_owned()
+                        },
+                        self.player.active_weapon == WeaponId::Pistol,
+                        self.player.has_pistol,
                     ),
-                    WeaponId::Rifle => format!(
-                        "[3] Автомат Ур.{}  ({}/{})",
-                        self.player.rifle_lv, self.player.ammo_rifle, self.player.reserve_rifle
+                    (
+                        "[3] Автомат",
+                        if self.player.has_rifle {
+                            format!("{}/{}", self.player.ammo_rifle, self.player.reserve_rifle)
+                        } else {
+                            "280 зол.".to_owned()
+                        },
+                        self.player.active_weapon == WeaponId::Rifle,
+                        self.player.has_rifle,
                     ),
-                };
-                let dock_w = 340.0;
-                draw_rectangle(
-                    cx - dock_w * 0.5,
-                    sh - 68.0,
-                    dock_w,
-                    42.0,
-                    Color::from_rgba(22, 26, 36, 220),
-                );
-                draw_rectangle_lines(
-                    cx - dock_w * 0.5,
-                    sh - 68.0,
-                    dock_w,
-                    42.0,
-                    2.0,
-                    Color::from_rgba(224, 90, 43, 255),
-                );
-                self.draw_ui_text_centered(&ammo_str, sh - 41.0, 22.0, GOLD);
-            }
-            GameState::Shop => {
-                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(8, 12, 20, 215));
-                let (panel, item_rects, early_rect, back_rect) =
-                    shop_btn_rects(sw, sh, self.in_prep);
-                draw_rectangle(panel.x, panel.y, panel.w, panel.h, Color::from_rgba(18, 22, 32, 252));
-                draw_rectangle_lines(
-                    panel.x,
-                    panel.y,
-                    panel.w,
-                    panel.h,
-                    2.0,
-                    Color::from_rgba(74, 86, 110, 255),
-                );
-
-                self.draw_ui_text(
-                    "ОРУЖЕЙНЫЙ МАГАЗИН",
-                    panel.x + 26.0,
-                    panel.y + 42.0,
-                    26.0,
-                    WHITE,
-                );
-                let gold_txt = format!("ЗОЛОТО: {}", self.player.gold);
-                let gw = measure_text(&gold_txt, self.font.as_ref(), 24, 1.0).width;
-                self.draw_ui_text(&gold_txt, panel.x + panel.w - gw - 26.0, panel.y + 42.0, 24.0, GOLD);
-
-                if self.in_prep {
-                    let secs = self.prep_timer.ceil().max(0.0) as u32;
-                    let mm = secs / 60;
-                    let ss = secs % 60;
-                    self.draw_ui_text(
-                        &format!("Перерыв до волны {}: {:02}:{:02}", self.wave + 1, mm, ss),
-                        panel.x + 26.0,
-                        panel.y + 68.0,
-                        16.0,
-                        SKYBLUE,
+                ];
+                for (i, (name, sub, active, unlocked)) in slots.iter().enumerate() {
+                    let sx = dock_x + i as f32 * (slot_w + slot_gap);
+                    draw_rectangle(
+                        sx,
+                        dock_y,
+                        slot_w,
+                        46.0,
+                        if *active {
+                            Color::from_rgba(38, 28, 20, 240)
+                        } else {
+                            Color::from_rgba(18, 22, 32, 215)
+                        },
                     );
-                } else {
+                    draw_rectangle_lines(
+                        sx,
+                        dock_y,
+                        slot_w,
+                        46.0,
+                        if *active { 2.0 } else { 1.0 },
+                        if *active {
+                            Color::from_rgba(217, 83, 38, 255)
+                        } else {
+                            Color::from_rgba(52, 60, 76, 255)
+                        },
+                    );
                     self.draw_ui_text(
-                        "Нажмите на товар мышкой или клавишами 1–7",
-                        panel.x + 26.0,
-                        panel.y + 68.0,
-                        16.0,
-                        Color::from_rgba(150, 162, 182, 255),
+                        name,
+                        sx + 10.0,
+                        dock_y + 19.0,
+                        13.0,
+                        if *unlocked { WHITE } else { Color::from_rgba(110, 120, 138, 255) },
+                    );
+                    self.draw_ui_text(
+                        sub,
+                        sx + 10.0,
+                        dock_y + 37.0,
+                        12.0,
+                        if *unlocked { GOLD } else { Color::from_rgba(120, 130, 148, 255) },
                     );
                 }
+            }
+            GameState::Shop => {
+                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 13, 232));
+                let l = compute_shop_layout(sw, sh, self.shop_tab, self.in_prep);
+                let p = l.panel;
+                draw_rectangle(p.x, p.y, p.w, p.h, Color::from_rgba(15, 19, 27, 255));
+                draw_rectangle(p.x, p.y, p.w, 68.0, Color::from_rgba(20, 25, 35, 255));
+                draw_rectangle(p.x, p.y + 68.0, p.w, 48.0, Color::from_rgba(17, 22, 32, 255));
+                draw_rectangle(p.x, p.y + p.h - 62.0, p.w, 62.0, Color::from_rgba(18, 23, 33, 255));
+                draw_line(p.x, p.y + 68.0, p.x + p.w, p.y + 68.0, 1.0, Color::from_rgba(34, 40, 54, 255));
+                draw_line(p.x, p.y + 116.0, p.x + p.w, p.y + 116.0, 1.0, Color::from_rgba(34, 40, 54, 255));
+                draw_line(p.x, p.y + p.h - 62.0, p.x + p.w, p.y + p.h - 62.0, 1.0, Color::from_rgba(34, 40, 54, 255));
+                draw_rectangle_lines(p.x, p.y, p.w, p.h, 1.5, Color::from_rgba(52, 61, 79, 255));
 
-                // 0: Pistol
-                let (p_title, p_price, p_can) = if !self.player.has_pistol {
-                    ("Купить Пистолет".to_owned(), "140 зол.".to_owned(), self.player.gold >= 140)
-                } else if self.player.pistol_lv >= 4 {
-                    ("Пистолет (Ур. 4/4)".to_owned(), "МАКС.".to_owned(), false)
-                } else {
-                    let c = 100 + (self.player.pistol_lv - 1) * 70;
-                    (
-                        format!("Улучшить Пистолет  Ур.{}/4", self.player.pistol_lv),
-                        format!("{} зол.", c),
-                        self.player.gold >= c,
-                    )
-                };
-                // 1: Rifle
-                let (r_title, r_price, r_can) = if !self.player.has_rifle {
-                    ("Купить Автомат".to_owned(), "280 зол.".to_owned(), self.player.gold >= 280)
-                } else if self.player.rifle_lv >= 4 {
-                    ("Автомат (Ур. 4/4)".to_owned(), "МАКС.".to_owned(), false)
-                } else {
-                    let c = 140 + (self.player.rifle_lv - 1) * 90;
-                    (
-                        format!("Улучшить Автомат  Ур.{}/4", self.player.rifle_lv),
-                        format!("{} зол.", c),
-                        self.player.gold >= c,
-                    )
-                };
-                // 2: Knife
-                let (k_title, k_price, k_can) = if self.player.knife_lv >= 4 {
-                    ("Нож (Ур. 4/4)".to_owned(), "МАКС.".to_owned(), false)
-                } else {
-                    let c = 75 + (self.player.knife_lv - 1) * 55;
-                    (
-                        format!("Улучшить Нож  Ур.{}/4", self.player.knife_lv),
-                        format!("{} зол.", c),
-                        self.player.gold >= c,
-                    )
-                };
-                // 5: Tower Defense
-                let (t_title, t_price, t_can) = if self.tower.defense_lv >= 4 {
-                    ("Защита и турель Башни (Ур. 4/4)".to_owned(), "МАКС.".to_owned(), false)
-                } else {
-                    let c = 130 + (self.tower.defense_lv - 1) * 80;
-                    (
-                        format!("Защита и турель Башни  Ур.{}/4", self.tower.defense_lv),
-                        format!("{} зол.", c),
-                        self.player.gold >= c,
-                    )
-                };
-
-                let ammo_col = Color::from_rgba(250, 204, 21, 255);
-                self.draw_shop_row(item_rects[0], "[1]", &p_title, &p_price, ORANGE, p_can);
-                self.draw_shop_row(item_rects[1], "[2]", &r_title, &r_price, ORANGE, r_can);
-                self.draw_shop_row(item_rects[2], "[3]", &k_title, &k_price, ORANGE, k_can);
-                self.draw_shop_row(
-                    item_rects[3],
-                    "[4]",
-                    "Патроны · Пистолет (+24)",
-                    "35 зол.",
-                    ammo_col,
-                    self.player.has_pistol && self.player.gold >= 35,
+                // Header
+                self.draw_ui_text("Оружейная Бастиона", p.x + 22.0, p.y + 34.0, 24.0, Color::from_rgba(243, 239, 230, 255));
+                let phase_lbl = if self.in_prep { "Перерыв" } else { "Бой активен" };
+                self.draw_ui_text(
+                    &format!(
+                        "Волна {}/5 · {} · Башня {}/{} · Страж {}/{}",
+                        self.wave, phase_lbl, self.tower.hp, self.tower.max_hp, self.player.hp, self.player.max_hp
+                    ),
+                    p.x + 22.0,
+                    p.y + 56.0,
+                    12.5,
+                    Color::from_rgba(154, 164, 182, 255),
                 );
-                self.draw_shop_row(
-                    item_rects[4],
-                    "[5]",
-                    "Патроны · Автомат (+60)",
-                    "60 зол.",
-                    ammo_col,
-                    self.player.has_rifle && self.player.gold >= 60,
+                let g_rect = Rect::new(l.close_btn.x - 134.0, p.y + 16.0, 122.0, 40.0);
+                draw_rectangle(g_rect.x, g_rect.y, g_rect.w, g_rect.h, Color::from_rgba(29, 23, 14, 255));
+                draw_rectangle_lines(g_rect.x, g_rect.y, g_rect.w, g_rect.h, 1.2, Color::from_rgba(200, 150, 62, 180));
+                self.draw_ui_text(
+                    &format!("{} зол.", self.player.gold),
+                    g_rect.x + 14.0,
+                    g_rect.y + 26.0,
+                    17.0,
+                    Color::from_rgba(253, 230, 138, 255),
                 );
-                self.draw_shop_row(item_rects[5], "[6]", &t_title, &t_price, SKYBLUE, t_can);
-                self.draw_shop_row(
-                    item_rects[6],
-                    "[7]",
-                    &format!("Ремонт Башни (+40 HP)  {}/{}", self.tower.hp, self.tower.max_hp),
-                    if self.tower.hp >= self.tower.max_hp {
-                        "ПОЛНАЯ"
-                    } else {
-                        "60 зол."
-                    },
-                    SKYBLUE,
-                    self.tower.hp < self.tower.max_hp && self.player.gold >= 60,
+                self.draw_ui_button(
+                    l.close_btn,
+                    "X",
+                    16.0,
+                    Color::from_rgba(26, 32, 44, 255),
+                    Color::from_rgba(44, 52, 70, 255),
+                    Color::from_rgba(52, 61, 79, 255),
+                    Color::from_rgba(203, 213, 225, 255),
+                    true,
                 );
 
-                if self.in_prep {
-                    let bonus = ((self.prep_timer.max(0.0) as u32) / 3).min(60);
+                // Tabs
+                let tab_defs = [
+                    (ShopTab::All, "Все"),
+                    (ShopTab::Weapons, "Оружие и патроны"),
+                    (ShopTab::Upgrades, "Улучшения"),
+                    (ShopTab::Defense, "Оборона"),
+                ];
+                for (i, (tid, lbl)) in tab_defs.iter().enumerate() {
+                    let active = self.shop_tab == *tid;
                     self.draw_ui_button(
-                        early_rect,
-                        &format!("Начать волну заранее (+{} зол.)", bonus),
-                        18.0,
-                        Color::from_rgba(14, 116, 144, 240),
-                        Color::from_rgba(22, 146, 180, 255),
-                        SKYBLUE,
-                        WHITE,
+                        l.tabs[i],
+                        lbl,
+                        13.0,
+                        if active { Color::from_rgba(38, 30, 20, 255) } else { Color::from_rgba(17, 22, 32, 255) },
+                        Color::from_rgba(28, 36, 52, 255),
+                        if active { Color::from_rgba(200, 150, 62, 200) } else { Color::from_rgba(34, 40, 54, 255) },
+                        if active { Color::from_rgba(253, 230, 138, 255) } else { Color::from_rgba(154, 164, 182, 255) },
                         true,
                     );
                 }
+
+                // Weapon showcase cards
+                if l.pistol_card.w > 0.0 {
+                    let p_dmg = ((WeaponId::Pistol.damage() as f32) * (1.0 + (self.player.pistol_lv - 1) as f32 * 0.25)).round() as i32;
+                    let p_mag = 12 + (self.player.pistol_lv as i32 - 1) * 3;
+                    self.draw_weapon_showcase_card(
+                        l.pistol_card,
+                        l.pistol_btn,
+                        &self.textures.shop_pistol,
+                        "Клавиша 2",
+                        "Болт-пистолет",
+                        self.player.has_pistol,
+                        self.player.pistol_lv,
+                        140,
+                        35,
+                        24,
+                        p_dmg,
+                        p_mag,
+                        "0.95с",
+                        "Тяжёлый полуавтоматический пистолет",
+                    );
+                    let r_dmg = ((WeaponId::Rifle.damage() as f32) * (1.0 + (self.player.rifle_lv - 1) as f32 * 0.25)).round() as i32;
+                    let r_mag = 30 + (self.player.rifle_lv as i32 - 1) * 6;
+                    self.draw_weapon_showcase_card(
+                        l.rifle_card,
+                        l.rifle_btn,
+                        &self.textures.shop_rifle,
+                        "Клавиша 3",
+                        "Штурмовой автомат",
+                        self.player.has_rifle,
+                        self.player.rifle_lv,
+                        280,
+                        60,
+                        60,
+                        r_dmg,
+                        r_mag,
+                        "1.25с",
+                        "Скорострельное оружие бастиона против волн",
+                    );
+                }
+
+                // Upgrade cards
+                if l.upg_cards[0].w > 0.0 {
+                    let kc = if self.player.knife_lv < 4 { Some(75 + (self.player.knife_lv - 1) * 55) } else { None };
+                    let pc = if self.player.pistol_lv < 4 { Some(100 + (self.player.pistol_lv - 1) * 70) } else { None };
+                    let rc = if self.player.rifle_lv < 4 { Some(140 + (self.player.rifle_lv - 1) * 90) } else { None };
+                    let k_dmg = ((WeaponId::Knife.damage() as f32) * (1.0 + (self.player.knife_lv - 1) as f32 * 0.25)).round() as i32;
+                    let p_dmg = ((WeaponId::Pistol.damage() as f32) * (1.0 + (self.player.pistol_lv - 1) as f32 * 0.25)).round() as i32;
+                    let r_dmg = ((WeaponId::Rifle.damage() as f32) * (1.0 + (self.player.rifle_lv - 1) as f32 * 0.25)).round() as i32;
+                    self.draw_upgrade_card(l.upg_cards[0], l.upg_knife_btn, None, "Нож", true, self.player.knife_lv, kc, &format!("Урон: {} (+25%/ур.)", k_dmg));
+                    self.draw_upgrade_card(l.upg_cards[1], l.upg_pistol_btn, Some(&self.textures.shop_pistol), "Пистолет", self.player.has_pistol, self.player.pistol_lv, pc, &format!("Урон: {} (+25%/ур.)", p_dmg));
+                    self.draw_upgrade_card(l.upg_cards[2], l.upg_rifle_btn, Some(&self.textures.shop_rifle), "Автомат", self.player.has_rifle, self.player.rifle_lv, rc, &format!("Урон: {} (+25%/ур.)", r_dmg));
+                }
+
+                // Tower Defense Banner & Quick Supplies
+                if l.tower_banner.w > 0.0 {
+                    let tb = l.tower_banner;
+                    draw_rectangle(tb.x, tb.y, tb.w, tb.h, Color::from_rgba(17, 28, 42, 255));
+                    let img_w = (tb.w * 0.34).min(220.0);
+                    draw_texture_covered(&self.textures.shop_tower, Rect::new(tb.x, tb.y, img_w, tb.h), WHITE);
+                    draw_horizontal_gradient(
+                        tb.x + img_w * 0.58,
+                        tb.y,
+                        img_w * 0.42,
+                        tb.h,
+                        Color::from_rgba(17, 28, 42, 0),
+                        Color::from_rgba(17, 28, 42, 245),
+                        10,
+                    );
+                    let tx = tb.x + img_w + 18.0;
+                    self.draw_ui_text("Защита и авто-турель Башни", tx, tb.y + 24.0, 17.0, WHITE);
+                    self.draw_ui_text(
+                        &format!("Ур. {}/4", self.tower.defense_lv),
+                        tb.x + tb.w - 72.0,
+                        tb.y + 24.0,
+                        13.5,
+                        Color::from_rgba(56, 189, 248, 255),
+                    );
+                    draw_level_pips(tx, tb.y + 34.0, (tb.w - img_w - 36.0).min(220.0), self.tower.defense_lv, 4, Color::from_rgba(56, 189, 248, 255));
+                    let armor = ((self.tower.defense_lv - 1) * 13).min(40);
+                    let turret = if self.tower.defense_lv >= 2 { 12 + self.tower.defense_lv as i32 * 10 } else { 0 };
+                    self.draw_ui_text(
+                        &format!("HP {} · Броня {}% · Турель {}", self.tower.max_hp, armor, turret),
+                        tx,
+                        tb.y + 56.0,
+                        12.5,
+                        Color::from_rgba(141, 162, 186, 255),
+                    );
+                    let (tlbl, tcan) = if self.tower.defense_lv >= 4 {
+                        ("Макс. защита".to_owned(), false)
+                    } else {
+                        let tc = 130 + (self.tower.defense_lv - 1) * 80;
+                        (format!("Улучшить защиту · {} зол.", tc), self.player.gold >= tc)
+                    };
+                    self.draw_ui_button(
+                        l.upg_tower_btn,
+                        &tlbl,
+                        13.5,
+                        Color::from_rgba(2, 132, 199, 255),
+                        Color::from_rgba(3, 105, 161, 255),
+                        Color::from_rgba(56, 189, 248, 180),
+                        WHITE,
+                        tcan,
+                    );
+                    draw_rectangle_lines(tb.x, tb.y, tb.w, tb.h, 1.2, Color::from_rgba(34, 66, 96, 255));
+
+                    let heal_can = self.player.hp < self.player.max_hp && self.player.gold >= 45;
+                    self.draw_ui_button(
+                        l.heal_btn,
+                        if self.player.hp >= self.player.max_hp { "Аптечка Стража · Полное" } else { "Аптечка Стража (+40 HP) · 45 зол." },
+                        13.0,
+                        Color::from_rgba(20, 25, 35, 255),
+                        Color::from_rgba(22, 38, 34, 255),
+                        Color::from_rgba(16, 185, 129, 170),
+                        WHITE,
+                        heal_can,
+                    );
+                    let rep_can = self.tower.hp < self.tower.max_hp && self.player.gold >= 60;
+                    self.draw_ui_button(
+                        l.repair_btn,
+                        if self.tower.hp >= self.tower.max_hp { "Ремонт Башни · Полная" } else { "Ремонт Башни (+40 HP) · 60 зол." },
+                        13.0,
+                        Color::from_rgba(20, 25, 35, 255),
+                        Color::from_rgba(21, 32, 46, 255),
+                        Color::from_rgba(56, 189, 248, 170),
+                        WHITE,
+                        rep_can,
+                    );
+                }
+
+                // Footer
+                if self.in_prep {
+                    let bonus = ((self.prep_timer.max(0.0) as u32) / 3).min(60);
+                    self.draw_ui_button(
+                        l.early_btn,
+                        &format!("Начать волну {} заранее (+{} зол.)", self.wave + 1, bonus),
+                        14.0,
+                        Color::from_rgba(37, 28, 14, 255),
+                        Color::from_rgba(51, 38, 18, 255),
+                        Color::from_rgba(200, 150, 62, 200),
+                        Color::from_rgba(253, 230, 138, 255),
+                        true,
+                    );
+                } else {
+                    self.draw_ui_text(
+                        "Перерыв между волнами 3 мин · нажмите B в любой момент",
+                        p.x + 22.0,
+                        p.y + p.h - 26.0,
+                        12.5,
+                        Color::from_rgba(123, 134, 156, 255),
+                    );
+                }
                 self.draw_ui_button(
-                    back_rect,
+                    l.back_btn,
                     "Вернуться в бой  [B]",
-                    19.0,
-                    Color::from_rgba(180, 72, 28, 240),
-                    Color::from_rgba(218, 94, 38, 255),
-                    Color::from_rgba(251, 146, 60, 255),
+                    15.0,
+                    Color::from_rgba(217, 83, 38, 255),
+                    Color::from_rgba(194, 69, 28, 255),
+                    Color::from_rgba(245, 158, 11, 140),
                     WHITE,
                     true,
                 );
             }
             GameState::Paused => {
-                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(10, 14, 22, 190));
+                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(8, 11, 18, 198));
                 self.draw_ui_text_centered("ПАУЗА", sh * 0.34, 46.0, WHITE);
                 let [resume_r, restart_r, menu_r] = paused_btn_rects(sw, sh);
                 self.draw_ui_button(
                     resume_r,
                     "Продолжить  [ESC]",
-                    22.0,
-                    Color::from_rgba(180, 72, 28, 240),
-                    Color::from_rgba(218, 94, 38, 255),
-                    Color::from_rgba(251, 146, 60, 255),
+                    20.0,
+                    Color::from_rgba(217, 83, 38, 255),
+                    Color::from_rgba(194, 69, 28, 255),
+                    Color::from_rgba(245, 158, 11, 150),
                     WHITE,
                     true,
                 );
                 self.draw_ui_button(
                     restart_r,
                     "Начать заново  [R]",
-                    21.0,
-                    Color::from_rgba(36, 46, 64, 245),
-                    Color::from_rgba(58, 72, 98, 255),
+                    19.0,
+                    Color::from_rgba(28, 36, 52, 245),
+                    Color::from_rgba(44, 56, 80, 255),
                     GOLD,
                     WHITE,
                     true,
@@ -2990,16 +3741,16 @@ impl GameWorld3D {
                 self.draw_ui_button(
                     menu_r,
                     "В главное меню",
-                    21.0,
-                    Color::from_rgba(30, 38, 54, 245),
-                    Color::from_rgba(48, 60, 84, 255),
+                    19.0,
+                    Color::from_rgba(22, 28, 40, 245),
+                    Color::from_rgba(38, 48, 68, 255),
                     SKYBLUE,
                     SKYBLUE,
                     true,
                 );
             }
             GameState::GameOver => {
-                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(10, 14, 22, 205));
+                draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(8, 11, 18, 212));
                 let title = if self.victory { "ПОБЕДА!" } else { "БАШНЯ ПАЛА" };
                 self.draw_ui_text_centered(title, sh * 0.36, 50.0, ORANGE);
                 self.draw_ui_text_centered(
@@ -3008,26 +3759,26 @@ impl GameWorld3D {
                         self.score, self.best_score, self.wave, self.kills
                     ),
                     sh * 0.48,
-                    22.0,
+                    20.0,
                     WHITE,
                 );
                 let [retry_r, menu_r] = gameover_btn_rects(sw, sh);
                 self.draw_ui_button(
                     retry_r,
                     "Играть снова",
-                    22.0,
-                    Color::from_rgba(180, 72, 28, 240),
-                    Color::from_rgba(218, 94, 38, 255),
-                    Color::from_rgba(251, 146, 60, 255),
+                    20.0,
+                    Color::from_rgba(217, 83, 38, 255),
+                    Color::from_rgba(194, 69, 28, 255),
+                    Color::from_rgba(245, 158, 11, 150),
                     WHITE,
                     true,
                 );
                 self.draw_ui_button(
                     menu_r,
                     "В главное меню",
-                    22.0,
-                    Color::from_rgba(32, 42, 58, 245),
-                    Color::from_rgba(52, 66, 92, 255),
+                    20.0,
+                    Color::from_rgba(26, 34, 48, 245),
+                    Color::from_rgba(44, 56, 80, 255),
                     SKYBLUE,
                     SKYBLUE,
                     true,

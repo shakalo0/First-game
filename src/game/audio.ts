@@ -325,6 +325,34 @@ class SoundEngine {
       osc.stop(now + idx * 0.11 + 0.27);
     });
   }
+
+  public playCutsceneIntro(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(220, now);
+    filter.frequency.exponentialRampToValueAtTime(620, now + 0.9);
+    filter.frequency.exponentialRampToValueAtTime(180, now + 3.0);
+    filter.connect(ctx.destination);
+
+    [73.42, 110.0, 146.83].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 2 ? 'triangle' : 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      const peak = idx === 0 ? 0.095 : idx === 1 ? 0.065 : 0.045;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(this.scaled(peak), now + 0.55);
+      gain.gain.setValueAtTime(this.scaled(peak * 0.85), now + 1.8);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.2);
+      osc.connect(gain);
+      gain.connect(filter);
+      osc.start(now);
+      osc.stop(now + 3.3);
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();

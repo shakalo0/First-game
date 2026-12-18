@@ -1,4 +1,4 @@
-export type GameState = 'title' | 'playing' | 'paused' | 'shop' | 'gameover';
+export type GameState = 'title' | 'cutscene' | 'playing' | 'paused' | 'shop' | 'gameover';
 
 export type WavePhase = 'combat' | 'prep';
 
@@ -210,6 +210,7 @@ export interface HudSnapshot {
   bannerText: string | null;
   pointerLocked: boolean;
   hitMarkerActive: boolean;
+  cutsceneProgress: number;
 }
 
 export interface RunSummary {

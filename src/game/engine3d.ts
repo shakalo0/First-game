@@ -63,6 +63,7 @@ const BEST_SCORE_STORAGE_KEY = 'iron_bastion_fps_best_score';
 const SAVE_STORAGE_KEY = 'iron_bastion_fps_save_v1';
 const PARTICLE_POOL_SIZE = 240;
 const EYE_HEIGHT = 1.75;
+const CUTSCENE_DURATION = 6.2;
 
 const _vec3 = new THREE.Vector3();
 const _vec3B = new THREE.Vector3();
@@ -169,6 +170,22 @@ export class GameEngine3D {
   private kills = 0;
   private bannerText: string | null = null;
   private bannerTimer = 0;
+  private cutsceneElapsed = 0;
+  private cutscenePortalBurstDone = false;
+  private cutscenePosCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(10.8, 5.2, 16.0),
+    new THREE.Vector3(4.2, 3.6, 1.8),
+    new THREE.Vector3(-2.2, 2.55, -5.0),
+    new THREE.Vector3(0, EYE_HEIGHT, 4.5),
+  ]);
+  private cutsceneLookCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 2.7, -8.5),
+    new THREE.Vector3(0, 2.7, -18.5),
+    new THREE.Vector3(0, 2.55, -21.5),
+    new THREE.Vector3(0, EYE_HEIGHT, -21.5),
+  ]);
+  private cutsceneCamPos = new THREE.Vector3();
+  private cutsceneCamLook = new THREE.Vector3();
   private settings: GameSettings = { ...DEFAULT_SETTINGS };
 
   private keysHeld = new Set<string>();
@@ -614,7 +631,8 @@ export class GameEngine3D {
     this.pushHud(true);
   }
 
-  public startNewGame(): void {
+  public startNewGame(options?: { withCutscene?: boolean }): void {
+    const withCutscene = options?.withCutscene ?? false;
     this.clearInputs();
     this.clearMonsterRigs();
     this.clearDrops();
@@ -631,12 +649,38 @@ export class GameEngine3D {
     this.muzzleFlashTimer = 0;
     this.hitMarkerTimer = 0;
     this.portalFlashTimer = 0;
+    this.cutsceneElapsed = 0;
+    this.cutscenePortalBurstDone = false;
 
     this.beginWave(1);
+
+    if (withCutscene) {
+      this.releasePointerLock();
+      this.state = 'cutscene';
+      this.weapons3d.root.visible = false;
+      document.body.dataset.state = 'cutscene';
+      soundEngine.playCutsceneIntro();
+      this.saveCurrentRun();
+      this.callbacks.onStateChange('cutscene', null);
+      this.pushHud(true);
+      return;
+    }
+
     this.state = 'playing';
     this.weapons3d.root.visible = true;
     document.body.dataset.state = 'playing';
     this.saveCurrentRun();
+    this.callbacks.onStateChange('playing', null);
+    this.pushHud(true);
+  }
+
+  public skipCutscene(): void {
+    if (this.state !== 'cutscene') return;
+    this.clearInputs();
+    this.cutsceneElapsed = CUTSCENE_DURATION;
+    this.state = 'playing';
+    this.weapons3d.root.visible = true;
+    document.body.dataset.state = 'playing';
     this.callbacks.onStateChange('playing', null);
     this.pushHud(true);
   }
@@ -1060,6 +1104,13 @@ export class GameEngine3D {
       return;
     }
 
+    if (this.state === 'cutscene') {
+      this.stepCutscene(dt);
+      this.justPressed.clear();
+      this.justClickedAttack = false;
+      return;
+    }
+
     if (this.state !== 'playing') {
       this.justPressed.clear();
       this.justClickedAttack = false;
@@ -1160,6 +1211,45 @@ export class GameEngine3D {
       m.z += dt * 1.4;
       if (m.z > 2) m.z = -18;
     }
+  }
+
+  private stepCutscene(dt: number): void {
+    this.cutsceneElapsed += dt;
+    if (
+      this.cutsceneElapsed > 0.35 &&
+      (this.justPressed.has('Escape') ||
+        this.justPressed.has('Enter') ||
+        this.justPressed.has('Space'))
+    ) {
+      this.skipCutscene();
+      return;
+    }
+
+    if (Math.random() < dt * 10) {
+      this.emitParticles(
+        PORTAL_POS.x + (Math.random() - 0.5) * 4.2,
+        1.2 + Math.random() * 3.8,
+        PORTAL_POS.z + 0.7,
+        1,
+        '#D946EF',
+        3.2,
+        0.22,
+      );
+    }
+
+    if (!this.cutscenePortalBurstDone && this.cutsceneElapsed >= CUTSCENE_DURATION * 0.42) {
+      this.cutscenePortalBurstDone = true;
+      this.portalFlashTimer = 0.65;
+      this.emitParticles(PORTAL_POS.x, 2.7, PORTAL_POS.z + 0.9, 18, '#E879F9', 5.2, 0.28);
+      soundEngine.playPortalSpawn();
+    }
+
+    if (this.cutsceneElapsed >= CUTSCENE_DURATION) {
+      this.skipCutscene();
+      return;
+    }
+
+    this.pushHud(true);
   }
 
   private stepPortalSpawner(dt: number): void {
@@ -1800,13 +1890,22 @@ export class GameEngine3D {
       tm.material = towerMat;
     }
 
-    // 2. Camera (Title cinematic sweep vs Playing 1st-Person FPS eye)
+    // 2. Camera (Title cinematic sweep vs Intro Cutscene vs Playing 1st-Person FPS eye)
     if (this.state === 'title') {
       this.weapons3d.root.visible = false;
       const sway = Math.sin(this.timeElapsed * 0.24) * 3.0;
       this.camera.position.set(11.0 + sway, 6.0, 15.2);
       // Frame the Central Tower & Warp Portal slightly right of center for the asymmetric title menu
       this.camera.lookAt(-3.6, 2.8, -5.0);
+    } else if (this.state === 'cutscene') {
+      this.weapons3d.root.visible = false;
+      const rawT = Math.max(0, Math.min(1, this.cutsceneElapsed / CUTSCENE_DURATION));
+      // Smooth ease-in-out while keeping continuous forward flow into FPS spawn
+      const easedT = rawT * rawT * (3 - 2 * rawT);
+      this.cutscenePosCurve.getPoint(easedT, this.cutsceneCamPos);
+      this.cutsceneLookCurve.getPoint(easedT, this.cutsceneCamLook);
+      this.camera.position.copy(this.cutsceneCamPos);
+      this.camera.lookAt(this.cutsceneCamLook);
     } else {
       this.weapons3d.root.visible = true;
       const p = this.player;
@@ -2007,7 +2106,11 @@ export class GameEngine3D {
 
     const earlyStartBonus = this.wavePhase === 'prep' ? calculateEarlyWaveBonus(this.prepTimer) : 0;
     const prepSecRounded = Math.ceil(this.prepTimer);
-    const sig = `${this.state}|${Math.round(p.hp)}|${Math.round(this.tower.hp)}|${this.tower.defenseLevel}|${Math.round(p.gold)}|${p.activeWeapon}|${p.unlockedWeapons.join(',')}|${p.weaponLevels.knife},${p.weaponLevels.pistol},${p.weaponLevels.rifle}|${p.ammo[p.activeWeapon]}|${reserveAmmo}|${reloading ? Math.round(reloadProgress * 20) : 'r'}|${this.score}|${this.wave}|${this.wavePhase}|${prepSecRounded}|${monstersRemaining}|${bossHpRatio?.toFixed(2) ?? 'n'}|${this.bannerText ?? ''}|${this.pointerLocked ? 1 : 0}|${hitActive ? 1 : 0}`;
+    const cutsceneProgress =
+      this.state === 'cutscene'
+        ? Math.max(0, Math.min(1, this.cutsceneElapsed / CUTSCENE_DURATION))
+        : 0;
+    const sig = `${this.state}|${Math.round(p.hp)}|${Math.round(this.tower.hp)}|${this.tower.defenseLevel}|${Math.round(p.gold)}|${p.activeWeapon}|${p.unlockedWeapons.join(',')}|${p.weaponLevels.knife},${p.weaponLevels.pistol},${p.weaponLevels.rifle}|${p.ammo[p.activeWeapon]}|${reserveAmmo}|${reloading ? Math.round(reloadProgress * 20) : 'r'}|${this.score}|${this.wave}|${this.wavePhase}|${prepSecRounded}|${monstersRemaining}|${bossHpRatio?.toFixed(2) ?? 'n'}|${this.bannerText ?? ''}|${this.pointerLocked ? 1 : 0}|${hitActive ? 1 : 0}|${Math.round(cutsceneProgress * 1000)}`;
     if (!force && sig === this.lastHudSignature) return;
     this.lastHudSignature = sig;
 
@@ -2048,6 +2151,7 @@ export class GameEngine3D {
       bannerText: this.bannerText,
       pointerLocked: this.pointerLocked,
       hitMarkerActive: hitActive,
+      cutsceneProgress,
     });
   }
 }
