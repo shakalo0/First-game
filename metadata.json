@@ -1,0 +1,6 @@
+{
+  "name": "Железный Бастион 3D — Игра на Rust",
+  "description": "3D-игра от 1-го лица: защита башни с ножом, пистолетом и автоматом против нарастающих волн монстров из портала (Three.js + Rust macroquad).",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
