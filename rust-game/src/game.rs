@@ -755,7 +755,7 @@ impl GameWorld3D {
         if !self.in_prep || self.wave >= 5 {
             return;
         }
-        let bonus = ((self.prep_timer as i32) / 3).clamp(0, 60);
+        let bonus = ((self.prep_timer.max(0.0) as u32) / 3).min(60);
         self.player.gold += bonus;
         self.begin_wave(self.wave + 1);
     }
@@ -1039,7 +1039,7 @@ impl GameWorld3D {
                 self.best_score = self.best_score.max(self.score);
                 self.set_state(GameState::GameOver);
             } else {
-                self.player.gold += 50 + (self.wave as i32) * 40;
+                self.player.gold += 50 + self.wave * 40;
                 self.in_prep = true;
                 self.prep_timer = 180.0;
             }
