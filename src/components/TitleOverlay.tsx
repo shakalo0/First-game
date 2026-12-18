@@ -21,89 +21,108 @@ export function TitleOverlay({
 }: TitleOverlayProps) {
   const continueSubtitle = savedRun
     ? savedRun.wavePhase === 'prep'
-      ? `Перерыв перед волной ${Math.min(MAX_WAVES, savedRun.wave + 1)} · ${savedRun.gold} зол.`
+      ? `Перерыв · волна ${Math.min(MAX_WAVES, savedRun.wave + 1)} · ${savedRun.gold} зол.`
       : `Волна ${savedRun.wave}/${MAX_WAVES} · ${savedRun.gold} зол.`
     : 'Нет сохранённой игры';
 
   return (
     <div
-      className="fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10"
+      className="fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10 lg:p-14"
       style={{
         background:
-          'radial-gradient(circle at 50% 42%, rgba(11, 14, 20, 0.42) 0%, rgba(11, 14, 20, 0.88) 80%)',
+          'linear-gradient(92deg, rgba(8, 10, 16, 0.94) 0%, rgba(9, 12, 19, 0.78) 38%, rgba(9, 12, 19, 0.16) 72%, rgba(9, 12, 19, 0.34) 100%)',
       }}
     >
-      {/* Top Bar */}
-      <div className="flex items-center justify-between gap-4 text-xs text-[#9BA3B4]">
+      {/* Subtle Top Readout Row */}
+      <div className="flex items-center justify-between gap-4 text-xs tracking-wide text-[#9AA4B6]">
         <span>Оборона башни от 1-го лица · Warhammer Dark Fantasy</span>
         {bestScore > 0 && (
-          <span className="tabular-nums text-[#FDE68A]">
-            Рекорд: {bestScore}
+          <span className="font-mono-code tabular-nums text-[#FDE68A]">
+            Рекорд · {bestScore}
           </span>
         )}
       </div>
 
-      {/* Centered Emblem & Main Menu Actions */}
-      <div className="mx-auto flex w-full max-w-md flex-col items-center text-center">
-        {/* Custom SVG Bastion & Warp Portal Crest */}
-        <svg
-          viewBox="0 0 96 96"
-          className="mb-4 h-20 w-20 sm:h-24 sm:w-24"
-          aria-hidden="true"
-        >
-          <polygon
-            points="48,4 86,26 86,70 48,92 10,70 10,26"
-            fill="#161A22"
-            stroke="#C8963E"
-            strokeWidth="3"
-          />
-          <circle
-            cx="48"
-            cy="46"
-            r="22"
-            fill="none"
-            stroke="#C026D3"
-            strokeWidth="3"
-            opacity="0.85"
-          />
-          <polygon
-            points="40,74 42,36 54,36 56,74"
-            fill="#334155"
-            stroke="#0B0D11"
-            strokeWidth="2"
-          />
-          <polygon
-            points="38,36 48,22 58,36"
-            fill="#B91C1C"
-            stroke="#C8963E"
-            strokeWidth="1.5"
-          />
-          <circle cx="48" cy="46" r="5" fill="#38BDF8" />
-        </svg>
+      {/* Asymmetric Left-Third Hero Title Lockup (exposes live 3D Bastion & Portal on right) */}
+      <div className="my-auto flex w-full max-w-lg flex-col items-start text-left">
+        {/* Bespoke Bastion & Warp Crest */}
+        <div className="mb-5 flex items-center gap-3.5">
+          <svg
+            viewBox="0 0 80 80"
+            className="h-14 w-14 shrink-0 sm:h-16 sm:w-16"
+            aria-hidden="true"
+          >
+            <polygon
+              points="40,3 73,21 73,59 40,77 7,59 7,21"
+              fill="#121620"
+              stroke="#C8963E"
+              strokeWidth="2.5"
+            />
+            <polygon
+              points="40,9 67,24 67,56 40,71 13,56 13,24"
+              fill="none"
+              stroke="#C8963E"
+              strokeWidth="0.9"
+              opacity="0.45"
+            />
+            <circle
+              cx="40"
+              cy="39"
+              r="18"
+              fill="none"
+              stroke="#C026D3"
+              strokeWidth="2.5"
+              opacity="0.88"
+            />
+            <polygon
+              points="33,62 35,31 45,31 47,62"
+              fill="#334155"
+              stroke="#090C12"
+              strokeWidth="1.5"
+            />
+            <polygon
+              points="31,31 40,18 49,31"
+              fill="#B91C1C"
+              stroke="#D4A24B"
+              strokeWidth="1.2"
+            />
+            <circle cx="40" cy="39" r="4.2" fill="#38BDF8" />
+          </svg>
+
+          <div className="h-px w-16 bg-[#C8963E]/65 sm:w-24" aria-hidden="true" />
+        </div>
 
         <h1
-          className="font-display text-3xl font-extrabold tracking-tight text-[#F1EDE4] sm:text-5xl"
-          style={{ textWrap: 'balance' }}
+          className="font-display text-4xl font-extrabold leading-[1.06] tracking-tight text-[#F3EFE6] sm:text-5xl lg:text-[3.6rem]"
+          style={{
+            textWrap: 'balance',
+            textShadow: '0 6px 28px rgba(0, 0, 0, 0.65)',
+          }}
         >
-          СТРАЖ БАШНИ 3D
+          Страж Башни 3D
         </h1>
 
-        <p className="mt-2.5 max-w-sm text-sm leading-relaxed text-[#B6BECA]">
-          Держите оборону против орд Варпа, закупайте арсенал в перерывах между волнами и
-          укрепляйте башню.
+        <p className="mt-4 max-w-md text-sm leading-relaxed text-[#BCC5D3] sm:text-[15px]">
+          Удержите бастион перед ордами Варпа: сражайтесь с ножом, пистолетом и автоматом,
+          укрепляйте защиту и закупайте арсенал в перерывах между волнами.
         </p>
 
-        {/* Primary Menu Stack */}
-        <div className="mt-7 flex w-full flex-col gap-3">
+        {/* Clean Single-Elevation Menu Action Stack */}
+        <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
           <button
             type="button"
             data-start="true"
             data-testid="menu-new-game"
             onClick={onNewGame}
-            className="inline-flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-md bg-[#E05A2B] px-6 py-3 text-base font-bold text-[#FFFFFF] transition-colors hover:bg-[#C94B20] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B]"
+            className="inline-flex min-h-[54px] w-full cursor-pointer items-center justify-between rounded-md border border-[#F59E0B]/45 bg-[#D95326] px-6 py-3 text-base font-bold text-white shadow-lg transition-all duration-150 hover:bg-[#C2451C] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] active:translate-y-px"
           >
-            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-            <span>Создать новую игру</span>
+            <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
+              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+              <span>Создать новую игру</span>
+            </span>
+            <span className="font-mono-code text-[11px] font-semibold tracking-wider text-white/80">
+              Enter
+            </span>
           </button>
 
           <button
@@ -111,23 +130,30 @@ export function TitleOverlay({
             data-testid="menu-continue"
             disabled={!savedRun}
             onClick={onContinue}
-            className="flex min-h-[52px] w-full cursor-pointer flex-col items-center justify-center rounded-md border border-[#C8963E]/65 bg-[#1B1914] px-6 py-2.5 text-[#FDE68A] transition-colors hover:border-[#F59E0B] hover:bg-[#242018] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] disabled:cursor-not-allowed disabled:border-[#2A303C] disabled:bg-[#14171F]/80 disabled:text-[#64748B]"
+            className="flex min-h-[56px] w-full cursor-pointer flex-col items-start justify-center rounded-md border border-[#C8963E]/55 bg-[#151820]/92 px-5 py-2.5 text-left transition-all duration-150 hover:border-[#EAB308] hover:bg-[#1E2028] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] disabled:cursor-not-allowed disabled:border-[#252B36] disabled:bg-[#10131A]/80 disabled:text-[#64748B]"
           >
-            <span className="inline-flex items-center gap-2 text-sm font-bold">
-              <RotateCw className="h-4 w-4" aria-hidden="true" />
-              <span>Продолжить</span>
+            <span className="inline-flex w-full items-center justify-between text-sm font-bold text-[#FDE68A] disabled:text-[#64748B]">
+              <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                <RotateCw className="h-4 w-4" aria-hidden="true" />
+                <span>Продолжить</span>
+              </span>
+              {savedRun && (
+                <span className="font-mono-code text-[11px] font-medium text-[#D4A24B]">
+                  Сохранение
+                </span>
+              )}
             </span>
-            <span className="font-mono-code mt-0.5 text-[11px] font-medium tabular-nums opacity-85">
+            <span className="font-mono-code mt-0.5 text-[11px] font-medium tabular-nums text-[#9AA4B6]">
               {continueSubtitle}
             </span>
           </button>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-2.5 pt-0.5">
             <button
               type="button"
               data-testid="menu-settings"
               onClick={onOpenSettings}
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-md border border-[#384152] bg-[#181C24] px-4 py-2.5 text-sm font-semibold text-[#E5E0D5] transition-colors hover:border-[#525E75] hover:bg-[#212731] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] whitespace-nowrap"
+              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-md border border-[#2F3747] bg-[#131720]/92 px-4 py-2.5 text-sm font-semibold text-[#E5E0D5] transition-colors duration-150 hover:border-[#4B5870] hover:bg-[#1C2230] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] whitespace-nowrap"
             >
               <Settings className="h-4 w-4 text-[#38BDF8]" aria-hidden="true" />
               <span>Настройки</span>
@@ -137,7 +163,7 @@ export function TitleOverlay({
               type="button"
               data-testid="menu-rust-code"
               onClick={onOpenRustCode}
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-md border border-[#2F3747] bg-[#141820] px-4 py-2.5 text-sm font-semibold text-[#CBD5E1] transition-colors hover:border-[#525E75] hover:bg-[#1D232E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] whitespace-nowrap"
+              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-md border border-[#2F3747] bg-[#131720]/92 px-4 py-2.5 text-sm font-semibold text-[#CBD5E1] transition-colors duration-150 hover:border-[#C8963E]/60 hover:bg-[#1C2230] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B] whitespace-nowrap"
             >
               <Code2 className="h-4 w-4 text-[#F59E0B]" aria-hidden="true" />
               <span>Код на Rust</span>
@@ -146,9 +172,11 @@ export function TitleOverlay({
         </div>
       </div>
 
-      {/* Inline Controls Hint */}
-      <div className="text-center text-xs tracking-wide text-[#9BA3B4]">
-        WASD Движение · Мышь Обзор · ЛКМ Атака · B Магазин · G Старт волны · R Перезарядка
+      {/* Single Clean Controls Line */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs tracking-wide text-[#9AA4B6]">
+        <span>
+          WASD Движение · Мышь Обзор · ЛКМ Атака · B Магазин · G Старт волны · R Перезарядка
+        </span>
       </div>
     </div>
   );

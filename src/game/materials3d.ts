@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import flagstoneImgUrl from '../assets/images/tex_courtyard_flagstone_1797616137966.jpg';
+import masonryImgUrl from '../assets/images/tex_fortress_masonry_1797616139564.jpg';
+import volcanicImgUrl from '../assets/images/tex_volcanic_basin_1797616139349.jpg';
 
 export interface MaterialLibrary {
   courtyardFloorMaterial: THREE.MeshStandardMaterial;
@@ -1044,6 +1047,57 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function deriveHeightAndRoughnessCanvases(
+  image: HTMLImageElement,
+  size: number,
+  contrast: number,
+  roughBase: number,
+  roughSwing: number,
+): { bumpCanvas: HTMLCanvasElement; roughCanvas: HTMLCanvasElement } {
+  const sample = document.createElement('canvas');
+  sample.width = size;
+  sample.height = size;
+  const sctx = sample.getContext('2d')!;
+  sctx.drawImage(image, 0, 0, size, size);
+  const src = sctx.getImageData(0, 0, size, size);
+  const data = src.data;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bctx = bumpCanvas.getContext('2d')!;
+  const bImg = bctx.createImageData(size, size);
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rctx = roughCanvas.getContext('2d')!;
+  const rImg = rctx.createImageData(size, size);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) / 255;
+    const h = Math.max(0, Math.min(1, (lum - 0.5) * contrast + 0.5));
+    const bVal = Math.round(h * 255);
+    bImg.data[i] = bVal;
+    bImg.data[i + 1] = bVal;
+    bImg.data[i + 2] = bVal;
+    bImg.data[i + 3] = 255;
+
+    // Darker recesses/mortar stay rougher (matte); raised worn stone catches subtle specular sheen
+    const rVal = Math.round(
+      Math.max(0.15, Math.min(0.98, roughBase - (h - 0.5) * roughSwing)) * 255,
+    );
+    rImg.data[i] = rVal;
+    rImg.data[i + 1] = rVal;
+    rImg.data[i + 2] = rVal;
+    rImg.data[i + 3] = 255;
+  }
+
+  bctx.putImageData(bImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+  return { bumpCanvas, roughCanvas };
+}
+
 export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLibrary {
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const floorPbr = createFlagstonePbrTextures(maxAniso);
@@ -1063,39 +1117,39 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     color: 0xffffff,
     map: floorPbr.map,
     bumpMap: floorPbr.bumpMap,
-    bumpScale: 0.085,
+    bumpScale: 0.14,
     roughnessMap: floorPbr.roughnessMap,
-    roughness: 0.88,
-    metalness: 0.14,
+    roughness: 0.92,
+    metalness: 0.08,
   });
 
   const stoneWallMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: wallPbr.map,
     bumpMap: wallPbr.bumpMap,
-    bumpScale: 0.075,
+    bumpScale: 0.13,
     roughnessMap: wallPbr.roughnessMap,
-    roughness: 0.9,
-    metalness: 0.12,
+    roughness: 0.92,
+    metalness: 0.08,
   });
 
   const ironTrimMaterial = new THREE.MeshStandardMaterial({
-    color: 0x5d687d,
+    color: 0x647189,
     map: metalPbr.map,
     roughnessMap: metalPbr.roughnessMap,
     bumpMap: metalPbr.bumpMap,
-    bumpScale: 0.015,
-    roughness: 0.5,
-    metalness: 0.82,
+    bumpScale: 0.018,
+    roughness: 0.42,
+    metalness: 0.86,
   });
 
   const canyonFloorMaterial = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: basinPbr.map,
     bumpMap: basinPbr.bumpMap,
-    bumpScale: 0.09,
-    roughness: 0.94,
-    metalness: 0.06,
+    bumpScale: 0.15,
+    roughness: 0.95,
+    metalness: 0.04,
   });
 
   const towerShieldMaterial = new THREE.MeshStandardMaterial({
@@ -1125,10 +1179,10 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   });
 
   const brazierFireMaterial = new THREE.MeshStandardMaterial({
-    color: 0xfde68a,
-    emissive: 0xf97316,
-    emissiveIntensity: 2.1,
-    roughness: 0.25,
+    color: 0xff6b1a,
+    emissive: 0xd93800,
+    emissiveIntensity: 1.25,
+    roughness: 0.65,
     metalness: 0.0,
   });
 
@@ -1327,6 +1381,114 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     flashMaterial,
   ];
 
+  const loadedExtraTextures: THREE.Texture[] = [];
+  let isDisposed = false;
+  const loader = new THREE.TextureLoader();
+
+  const applyPhotorealSurface = (
+    url: string,
+    targetMat: THREE.MeshStandardMaterial,
+    repeatX: number,
+    repeatY: number,
+    bumpScale: number,
+    contrast: number,
+    roughBase: number,
+    roughSwing: number,
+  ) => {
+    loader.load(
+      url,
+      (tex) => {
+        if (isDisposed) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeatX, repeatY);
+        tex.anisotropy = maxAniso;
+        tex.needsUpdate = true;
+
+        const img = tex.image as HTMLImageElement | undefined;
+        let bumpTex: THREE.CanvasTexture | null = null;
+        let roughTex: THREE.CanvasTexture | null = null;
+        if (img && img.width > 0 && img.height > 0) {
+          const derived = deriveHeightAndRoughnessCanvases(
+            img,
+            512,
+            contrast,
+            roughBase,
+            roughSwing,
+          );
+          bumpTex = new THREE.CanvasTexture(derived.bumpCanvas);
+          bumpTex.colorSpace = THREE.NoColorSpace;
+          bumpTex.wrapS = THREE.RepeatWrapping;
+          bumpTex.wrapT = THREE.RepeatWrapping;
+          bumpTex.repeat.set(repeatX, repeatY);
+          bumpTex.anisotropy = maxAniso;
+          bumpTex.needsUpdate = true;
+
+          roughTex = new THREE.CanvasTexture(derived.roughCanvas);
+          roughTex.colorSpace = THREE.NoColorSpace;
+          roughTex.wrapS = THREE.RepeatWrapping;
+          roughTex.wrapT = THREE.RepeatWrapping;
+          roughTex.repeat.set(repeatX, repeatY);
+          roughTex.anisotropy = maxAniso;
+          roughTex.needsUpdate = true;
+          loadedExtraTextures.push(bumpTex, roughTex);
+        }
+
+        loadedExtraTextures.push(tex);
+        targetMat.color.setHex(0xffffff);
+        targetMat.map = tex;
+        if (bumpTex) {
+          targetMat.bumpMap = bumpTex;
+          targetMat.bumpScale = bumpScale;
+        }
+        if (roughTex) {
+          targetMat.roughnessMap = roughTex;
+          targetMat.roughness = 1.0;
+        }
+        targetMat.needsUpdate = true;
+      },
+      undefined,
+      () => {
+        // Keep procedural fallback maps silently if asset decode fails
+      },
+    );
+  };
+
+  applyPhotorealSurface(
+    flagstoneImgUrl,
+    courtyardFloorMaterial,
+    7.5,
+    8.5,
+    0.16,
+    2.1,
+    0.78,
+    0.42,
+  );
+  applyPhotorealSurface(
+    masonryImgUrl,
+    stoneWallMaterial,
+    2.5,
+    1.8,
+    0.15,
+    2.0,
+    0.82,
+    0.34,
+  );
+  applyPhotorealSurface(
+    volcanicImgUrl,
+    canyonFloorMaterial,
+    18,
+    18,
+    0.18,
+    2.2,
+    0.88,
+    0.28,
+  );
+
   return {
     courtyardFloorMaterial,
     stoneWallMaterial,
@@ -1354,7 +1516,11 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     contactShadowMaterial,
     flashMaterial,
     dispose: () => {
+      isDisposed = true;
       for (const t of allTextures) {
+        t.dispose();
+      }
+      for (const t of loadedExtraTextures) {
         t.dispose();
       }
       for (const m of allMaterials) {

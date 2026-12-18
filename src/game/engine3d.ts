@@ -213,11 +213,83 @@ export class GameEngine3D {
     mountEl.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    const skyColor = 0x151b27;
+    const skyColor = 0x202438;
     this.scene.background = new THREE.Color(skyColor);
-    this.scene.fog = new THREE.FogExp2(skyColor, 0.009);
+    this.scene.fog = new THREE.FogExp2(skyColor, 0.0074);
 
-    this.camera = new THREE.PerspectiveCamera(68, width / height, 0.08, 180);
+    // Atmospheric twilight citadel sky dome with proper colorspace & soft stars
+    const skyGeo = new THREE.SphereGeometry(145, 28, 18);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uZenith: { value: new THREE.Color(0x0b1024) },
+        uMid: { value: new THREE.Color(0x1f2644) },
+        uHorizon: { value: new THREE.Color(0x3a2e46) },
+        uPortalGlow: { value: new THREE.Color(0x6d28d9) },
+        uEmberGlow: { value: new THREE.Color(0x7c3a22) },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenith;
+        uniform vec3 uMid;
+        uniform vec3 uHorizon;
+        uniform vec3 uPortalGlow;
+        uniform vec3 uEmberGlow;
+        varying vec3 vDir;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.53);
+          return fract(p.x * p.y);
+        }
+
+        void main() {
+          float h = clamp(vDir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.28, h));
+          col = mix(col, uZenith, smoothstep(0.24, 0.82, h));
+
+          // Subtle violet warp aura rising behind the north portal (-Z)
+          float north = max(0.0, -vDir.z);
+          float portalMask = pow(north, 3.0) * smoothstep(0.55, 0.02, abs(vDir.x)) * (1.0 - smoothstep(0.0, 0.42, h));
+          col += uPortalGlow * portalMask * 0.42;
+
+          // Faint warm dusk band along lower horizon
+          float emberBand = exp(-h * 9.0) * 0.22;
+          col += uEmberGlow * emberBand;
+
+          // Soft circular stars (no blocky squares)
+          if (h > 0.14) {
+            vec2 uv = vDir.xz / max(0.22, h) * 32.0;
+            vec2 cell = floor(uv);
+            vec2 f = fract(uv) - 0.5;
+            float rnd = hash21(cell);
+            if (rnd > 0.965) {
+              vec2 offset = vec2(hash21(cell + 1.7), hash21(cell + 4.3)) - 0.5;
+              float d = length(f - offset * 0.55);
+              float twinkle = 0.55 + 0.45 * fract(rnd * 73.1);
+              float star = smoothstep(0.14, 0.01, d) * smoothstep(0.14, 0.42, h) * twinkle;
+              col += vec3(0.75, 0.84, 1.0) * star * 0.85;
+            }
+          }
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyMat);
+    skyDome.renderOrder = -10;
+    this.scene.add(skyDome);
+
+    this.camera = new THREE.PerspectiveCamera(68, width / height, 0.08, 190);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
@@ -226,10 +298,10 @@ export class GameEngine3D {
     this.scene.environment = this.envTexture;
     pmrem.dispose();
 
-    const hemiLight = new THREE.HemisphereLight(0x88a8d8, 0x261d1a, 0.85);
+    const hemiLight = new THREE.HemisphereLight(0x88b0e6, 0x30221c, 0.96);
     this.scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffdfb8, 2.0);
+    const keyLight = new THREE.DirectionalLight(0xffdcb0, 2.3);
     keyLight.position.set(18, 28, 16);
     keyLight.castShadow = !this.isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -243,8 +315,8 @@ export class GameEngine3D {
     keyLight.shadow.normalBias = 0.02;
     this.scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x6366f1, 0.72);
-    rimLight.position.set(-16, 14, -24);
+    const rimLight = new THREE.DirectionalLight(0xa855f7, 0.88);
+    rimLight.position.set(-16, 15, -24);
     this.scene.add(rimLight);
 
     this.mats = createMaterialLibrary(this.renderer);
@@ -1731,9 +1803,10 @@ export class GameEngine3D {
     // 2. Camera (Title cinematic sweep vs Playing 1st-Person FPS eye)
     if (this.state === 'title') {
       this.weapons3d.root.visible = false;
-      const sway = Math.sin(this.timeElapsed * 0.28) * 3.8;
-      this.camera.position.set(9.2 + sway, 6.4, 15.8);
-      this.camera.lookAt(0, 2.8, -5.5);
+      const sway = Math.sin(this.timeElapsed * 0.24) * 3.0;
+      this.camera.position.set(11.0 + sway, 6.0, 15.2);
+      // Frame the Central Tower & Warp Portal slightly right of center for the asymmetric title menu
+      this.camera.lookAt(-3.6, 2.8, -5.0);
     } else {
       this.weapons3d.root.visible = true;
       const p = this.player;

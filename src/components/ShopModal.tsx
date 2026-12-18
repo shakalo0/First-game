@@ -8,11 +8,12 @@ import {
   Play,
   Shield,
   ShieldPlus,
-  Swords,
-  Wrench,
   X,
   Zap,
 } from 'lucide-react';
+import shopPistolImg from '../assets/images/shop_pistol_art_1797616139436.jpg';
+import shopRifleImg from '../assets/images/shop_rifle_art_1797616139369.jpg';
+import shopTowerImg from '../assets/images/shop_tower_art_1797616140844.jpg';
 import {
   MAX_TOWER_DEFENSE_LEVEL,
   MAX_WEAPON_LEVEL,
@@ -46,19 +47,59 @@ const TABS: { id: ShopTab; label: string }[] = [
   { id: 'defense', label: 'Оборона' },
 ];
 
-function LevelPips({ level, max, color = '#38BDF8' }: { level: number; max: number; color?: string }) {
+function LevelSegments({
+  level,
+  max,
+  color = '#38BDF8',
+}: {
+  level: number;
+  max: number;
+  color?: string;
+}) {
   return (
     <div className="flex items-center gap-1" aria-label={`Уровень ${level} из ${max}`}>
       {Array.from({ length: max }).map((_, i) => (
         <span
           key={i}
-          className="h-1.5 w-4 rounded-xs transition-colors"
-          style={{
-            backgroundColor: i < level ? color : '#262C38',
-          }}
+          className="h-1.5 flex-1 rounded-xs transition-colors"
+          style={{ backgroundColor: i < level ? color : '#222836' }}
         />
       ))}
     </div>
+  );
+}
+
+function KnifeEmblemSvg() {
+  return (
+    <svg
+      viewBox="0 0 180 96"
+      className="h-16 w-auto text-[#CBD5E1]"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="bladeGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#64748B" />
+          <stop offset="55%" stopColor="#E2E8F0" />
+          <stop offset="100%" stopColor="#94A3B8" />
+        </linearGradient>
+      </defs>
+      {/* Hilt */}
+      <rect x="20" y="38" width="44" height="20" rx="4" fill="#1F2937" stroke="#475569" strokeWidth="2" />
+      <line x1="28" y1="38" x2="28" y2="58" stroke="#0F172A" strokeWidth="2" />
+      <line x1="37" y1="38" x2="37" y2="58" stroke="#0F172A" strokeWidth="2" />
+      <line x1="46" y1="38" x2="46" y2="58" stroke="#0F172A" strokeWidth="2" />
+      <line x1="55" y1="38" x2="55" y2="58" stroke="#0F172A" strokeWidth="2" />
+      {/* Brass guard */}
+      <rect x="64" y="28" width="11" height="40" rx="2" fill="#C8963E" stroke="#78350F" strokeWidth="1.5" />
+      {/* Steel blade */}
+      <path
+        d="M75 34 L152 38 L166 48 L148 58 L75 62 Z"
+        fill="url(#bladeGrad)"
+        stroke="#0F172A"
+        strokeWidth="1.5"
+      />
+      <line x1="80" y1="45" x2="142" y2="46" stroke="#334155" strokeWidth="2" opacity="0.6" />
+    </svg>
   );
 }
 
@@ -106,88 +147,64 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
       role="dialog"
       aria-modal="true"
       aria-labelledby="shop-modal-title"
-      className="fixed inset-0 z-30 flex items-center justify-center bg-[#080A0F]/90 p-2 sm:p-5"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[#06080D]/92 p-2.5 sm:p-5"
     >
-      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-[#3A4356] bg-[#11151D] shadow-2xl">
-        {/* Top Armory Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#252B37] bg-[#151A24] px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md border border-[#C8963E]/60 bg-[#221B11]">
-              <Swords className="h-5 w-5 text-[#F59E0B]" aria-hidden="true" />
-            </div>
-            <div>
-              <h2
-                id="shop-modal-title"
-                className="font-display text-lg font-extrabold tracking-tight text-[#F1EDE4] sm:text-2xl"
-              >
-                ОРУЖЕЙНАЯ БАСТИОНА
-              </h2>
-              <p className="text-[11px] text-[#9BA3B4] sm:text-xs">
-                Волна {hud.wave}/{hud.maxWaves} · {isPrep ? 'Перерыв на подготовку' : 'Бой активен'} · Клавиша B
-              </p>
-            </div>
+      <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[#343D4F] bg-[#0F131B] shadow-2xl">
+        {/* Armory Top Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222836] bg-[#141923] px-5 py-4 sm:px-6">
+          <div>
+            <h2
+              id="shop-modal-title"
+              className="font-display text-xl font-extrabold tracking-tight text-[#F3EFE6] sm:text-2xl"
+            >
+              Оружейная Бастиона
+            </h2>
+            <p className="mt-1 text-xs text-[#9AA4B6]">
+              <span>Волна {hud.wave}/{hud.maxWaves}</span>
+              <span aria-hidden="true"> · </span>
+              <span>{isPrep ? 'Перерыв на подготовку' : 'Бой активен'}</span>
+              <span aria-hidden="true"> · </span>
+              <span>Башня {hud.towerHp}/{hud.towerMaxHp}</span>
+              <span aria-hidden="true"> · </span>
+              <span>Страж {hud.playerHp}/{hud.playerMaxHp}</span>
+            </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             {isPrep && (
-              <div className="flex items-center gap-1.5 rounded-md border border-[#0284C7]/60 bg-[#0D1E2E] px-2.5 py-1.5 text-xs font-semibold text-[#7DD3FC]">
-                <Clock className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
-                <span className="font-mono-code tabular-nums">{formatTimerMMSS(hud.prepTimer)}</span>
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-[#7DD3FC]">
+                <Clock className="h-4 w-4 text-[#38BDF8]" aria-hidden="true" />
+                <span className="font-mono-code tabular-nums">
+                  {formatTimerMMSS(hud.prepTimer)}
+                </span>
               </div>
             )}
 
-            <div className="flex items-center gap-1.5 rounded-md border border-[#C8963E]/70 bg-[#201A10] px-3 py-1.5">
+            <div className="flex items-center gap-2 rounded-md border border-[#C8963E]/65 bg-[#1D170E] px-3.5 py-2">
               <Coins className="h-4 w-4 text-[#F59E0B]" aria-hidden="true" />
               <span
                 data-testid="shop-gold"
-                className="font-mono-code text-sm font-bold tabular-nums text-[#FDE68A]"
+                className="font-mono-code text-base font-bold tabular-nums text-[#FDE68A]"
               >
                 {hud.gold}
               </span>
+              <span className="text-xs text-[#C8963E]">зол.</span>
             </div>
 
             <button
               type="button"
               aria-label="Закрыть магазин"
               onClick={onClose}
-              className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#384152] bg-[#1C212C] text-[#CBD5E1] transition-colors hover:border-[#E05A2B] hover:text-white"
+              className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#343D4F] bg-[#1A202C] text-[#CBD5E1] transition-colors hover:border-[#E05A2B] hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Status Bar + Category Tabs */}
-        <div className="border-b border-[#252B37] bg-[#12161F] px-4 py-2.5 sm:px-6">
-          <div className="mb-2.5 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            <div className="flex items-center justify-between rounded-sm border border-[#232936] bg-[#0D1118] px-2.5 py-1.5">
-              <span className="text-[#9BA3B4]">Башня</span>
-              <span className="font-mono-code font-bold tabular-nums text-[#38BDF8]">
-                {hud.towerHp}/{hud.towerMaxHp}
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-sm border border-[#232936] bg-[#0D1118] px-2.5 py-1.5">
-              <span className="text-[#9BA3B4]">Броня</span>
-              <span className="font-mono-code font-bold tabular-nums text-[#7DD3FC]">
-                Ур.{hud.towerDefenseLevel} ({hud.towerArmorPct}%)
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-sm border border-[#232936] bg-[#0D1118] px-2.5 py-1.5">
-              <span className="text-[#9BA3B4]">Страж</span>
-              <span className="font-mono-code font-bold tabular-nums text-[#FDBA74]">
-                {hud.playerHp}/{hud.playerMaxHp}
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-sm border border-[#232936] bg-[#0D1118] px-2.5 py-1.5">
-              <span className="text-[#9BA3B4]">Патроны</span>
-              <span className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
-                {hasPistol ? `${pistolAmmo.mag}+${pistolAmmo.reserve}` : '—'} /{' '}
-                {hasRifle ? `${rifleAmmo.mag}+${rifleAmmo.reserve}` : '—'}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Категории магазина">
+        {/* Clean Segmented Filter Tabs */}
+        <div className="flex items-center justify-between gap-4 border-b border-[#222836] bg-[#111620] px-4 py-2.5 sm:px-6">
+          <div className="flex flex-nowrap items-center gap-1 overflow-x-auto" role="tablist" aria-label="Категории магазина">
             {TABS.map((item) => {
               const active = tab === item.id;
               return (
@@ -198,10 +215,10 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
                   aria-selected={active}
                   data-testid={`shop-tab-${item.id}`}
                   onClick={() => setTab(item.id)}
-                  className={`min-h-[38px] cursor-pointer rounded-md border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  className={`min-h-[38px] shrink-0 cursor-pointer rounded-md px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap sm:px-3.5 ${
                     active
-                      ? 'border-[#C8963E] bg-[#241E14] text-[#FDE68A]'
-                      : 'border-[#2B3240] bg-[#161B24] text-[#9BA3B4] hover:border-[#4B5568] hover:text-[#F1EDE4]'
+                      ? 'bg-[#261E14] text-[#FDE68A] ring-1 ring-[#C8963E]/70'
+                      : 'text-[#9AA4B6] hover:bg-[#19202C] hover:text-[#F3EFE6]'
                   }`}
                 >
                   {item.label}
@@ -209,153 +226,208 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
               );
             })}
           </div>
+
+          <span className="hidden shrink-0 font-mono-code text-xs text-[#7B869C] tabular-nums lg:inline">
+            Патроны: {hasPistol ? `${pistolAmmo.mag}+${pistolAmmo.reserve}` : '—'} /{' '}
+            {hasRifle ? `${rifleAmmo.mag}+${rifleAmmo.reserve}` : '—'}
+          </span>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
-          {/* WEAPONS & AMMO */}
+        {/* Scrollable Armory Content */}
+        <div className="flex-1 space-y-6 overflow-y-auto p-5 sm:p-6">
+          {/* HERO WEAPON SHOWCASE (Studio Renders) */}
           {showWeapons && (
             <section>
-              <div className="mb-2.5 flex items-center gap-2 text-[11px] font-bold tracking-wider text-[#9BA3B4]">
-                <Crosshair className="h-3.5 w-3.5 text-[#E05A2B]" aria-hidden="true" />
-                <span>АРСЕНАЛ И БОЕПРИПАСЫ</span>
+              <div className="mb-3 flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
+                <h3 className="font-display text-sm font-bold tracking-tight text-[#F3EFE6]">
+                  Арсенал и боеприпасы
+                </h3>
+                <span className="text-xs text-[#7B869C]">
+                  Оружие приобретается только здесь
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {/* Pistol Acquisition / Ammo Card */}
-                <div className="flex flex-col justify-between rounded-md border border-[#2F3747] bg-[#171C26] p-4">
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {/* Bolt Pistol Card */}
+                <div className="flex flex-col overflow-hidden rounded-lg border border-[#2B3344] bg-[#141923]">
+                  <div className="relative h-44 w-full overflow-hidden bg-[#0B0E14] sm:h-48">
+                    <img
+                      src={shopPistolImg}
+                      alt="Болт-пистолет"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover object-center transition-transform duration-300 hover:scale-105"
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, rgba(11,14,20,0.06) 0%, rgba(16,20,28,0.42) 52%, rgba(20,25,35,0.98) 100%)',
+                      }}
+                    />
+                    <div className="absolute right-3.5 bottom-2.5 left-4 flex items-end justify-between gap-2">
                       <div>
-                        <div className="font-display text-base font-bold text-[#F1EDE4]">
-                          [2] Болт-пистолет
+                        <div className="text-[11px] font-medium text-[#C8963E]">
+                          Клавиша 2 · Ур. {hasPistol ? pistolLv : 0}/{MAX_WEAPON_LEVEL}
                         </div>
-                        <p className="mt-0.5 text-xs text-[#9BA3B4]">
-                          {hasPistol ? `В обойме ${pistolAmmo.mag} · в запасе ${pistolAmmo.reserve}` : 'Точный полуавтоматический бой'}
-                        </p>
+                        <div className="font-display text-lg font-bold text-[#F3EFE6]">
+                          Болт-пистолет
+                        </div>
                       </div>
-                      <span
-                        className={`rounded-sm border px-2 py-0.5 font-mono-code text-[11px] font-bold ${
-                          hasPistol
-                            ? 'border-[#10B981]/50 bg-[#0D211B] text-[#6EE7B7]'
-                            : 'border-[#C8963E]/60 bg-[#211A10] text-[#FDE68A]'
-                        }`}
-                      >
-                        {hasPistol ? 'КУПЛЕНО' : `${WEAPON_SPECS.pistol.shopCost} зол.`}
+                      <span className="font-mono-code text-xs font-bold text-[#FDE68A]">
+                        {hasPistol ? 'В арсенале' : `${WEAPON_SPECS.pistol.shopCost} зол.`}
                       </span>
-                    </div>
-
-                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-sm bg-[#10141C] p-2 text-center text-[11px]">
-                      <div>
-                        <div className="text-[#9BA3B4]">Урон</div>
-                        <div className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">{pistolCur.damage}</div>
-                      </div>
-                      <div>
-                        <div className="text-[#9BA3B4]">Обойма</div>
-                        <div className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">{pistolCur.magSize}</div>
-                      </div>
-                      <div>
-                        <div className="text-[#9BA3B4]">Перезаряд</div>
-                        <div className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">{pistolCur.reloadTime}с</div>
-                      </div>
                     </div>
                   </div>
 
-                  {!hasPistol ? (
-                    <button
-                      type="button"
-                      data-testid="shop-buy-pistol"
-                      disabled={hud.gold < WEAPON_SPECS.pistol.shopCost}
-                      onClick={() => onBuy('buy_pistol')}
-                      className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#E05A2B] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C94B20] disabled:cursor-not-allowed disabled:bg-[#232936] disabled:text-[#64748B]"
-                    >
-                      <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {hud.gold < WEAPON_SPECS.pistol.shopCost
-                          ? `Не хватает ${WEAPON_SPECS.pistol.shopCost - hud.gold} зол.`
-                          : `Купить пистолет · ${WEAPON_SPECS.pistol.shopCost} зол.`}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="shop-ammo-pistol"
-                      disabled={hud.gold < WEAPON_SPECS.pistol.ammoPackCost}
-                      onClick={() => onBuy('ammo_pistol')}
-                      className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#C8963E]/65 bg-[#221C13] px-3 py-2 text-xs font-bold text-[#FDE68A] transition-colors hover:border-[#F59E0B] hover:bg-[#2B2317] disabled:cursor-not-allowed disabled:border-[#242A36] disabled:bg-[#191E28] disabled:text-[#64748B]"
-                    >
-                      <span>+{WEAPON_SPECS.pistol.ammoPackAmount} патронов</span>
-                      <span className="font-mono-code">· {WEAPON_SPECS.pistol.ammoPackCost} зол.</span>
-                    </button>
-                  )}
+                  <div className="flex flex-1 flex-col justify-between p-4">
+                    <div>
+                      <p className="text-xs text-[#9AA4B6]">
+                        {hasPistol
+                          ? `В обойме ${pistolAmmo.mag} · в запасе ${pistolAmmo.reserve} · точный полуавтоматический огонь`
+                          : 'Тяжёлый полуавтоматический пистолет против быстрых и дальних врагов'}
+                      </p>
+
+                      <div className="mt-3 grid grid-cols-3 divide-x divide-[#242B3A] border-y border-[#242B3A] py-2.5 text-center text-xs">
+                        <div>
+                          <div className="text-[11px] text-[#7B869C]">Урон</div>
+                          <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#F3EFE6]">
+                            {pistolCur.damage}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-[#7B869C]">Обойма</div>
+                          <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#F3EFE6]">
+                            {pistolCur.magSize}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-[#7B869C]">Перезаряд</div>
+                          <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#F3EFE6]">
+                            {pistolCur.reloadTime}с
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {!hasPistol ? (
+                      <button
+                        type="button"
+                        data-testid="shop-buy-pistol"
+                        disabled={hud.gold < WEAPON_SPECS.pistol.shopCost}
+                        onClick={() => onBuy('buy_pistol')}
+                        className="mt-4 inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#D95326] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#C2451C] disabled:cursor-not-allowed disabled:bg-[#222836] disabled:text-[#64748B]"
+                      >
+                        <Crosshair className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {hud.gold < WEAPON_SPECS.pistol.shopCost
+                            ? `Не хватает ${WEAPON_SPECS.pistol.shopCost - hud.gold} зол.`
+                            : `Купить пистолет · ${WEAPON_SPECS.pistol.shopCost} зол.`}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="shop-ammo-pistol"
+                        disabled={hud.gold < WEAPON_SPECS.pistol.ammoPackCost}
+                        onClick={() => onBuy('ammo_pistol')}
+                        className="mt-4 inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#C8963E]/65 bg-[#201A11] px-4 py-2.5 text-xs font-bold text-[#FDE68A] transition-colors hover:border-[#F59E0B] hover:bg-[#2B2216] disabled:cursor-not-allowed disabled:border-[#242B3A] disabled:bg-[#171C26] disabled:text-[#64748B]"
+                      >
+                        <span>+{WEAPON_SPECS.pistol.ammoPackAmount} патронов</span>
+                        <span className="font-mono-code">· {WEAPON_SPECS.pistol.ammoPackCost} зол.</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Rifle Acquisition / Ammo Card */}
-                <div className="flex flex-col justify-between rounded-md border border-[#2F3747] bg-[#171C26] p-4">
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
+                {/* Storm Rifle Card */}
+                <div className="flex flex-col overflow-hidden rounded-lg border border-[#2B3344] bg-[#141923]">
+                  <div className="relative h-44 w-full overflow-hidden bg-[#0B0E14] sm:h-48">
+                    <img
+                      src={shopRifleImg}
+                      alt="Штурмовой автомат"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover object-center transition-transform duration-300 hover:scale-105"
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, rgba(11,14,20,0.06) 0%, rgba(16,20,28,0.42) 52%, rgba(20,25,35,0.98) 100%)',
+                      }}
+                    />
+                    <div className="absolute right-3.5 bottom-2.5 left-4 flex items-end justify-between gap-2">
                       <div>
-                        <div className="font-display text-base font-bold text-[#F1EDE4]">
-                          [3] Штурмовой автомат
+                        <div className="text-[11px] font-medium text-[#C8963E]">
+                          Клавиша 3 · Ур. {hasRifle ? rifleLv : 0}/{MAX_WEAPON_LEVEL}
                         </div>
-                        <p className="mt-0.5 text-xs text-[#9BA3B4]">
-                          {hasRifle ? `В обойме ${rifleAmmo.mag} · в запасе ${rifleAmmo.reserve}` : 'Высокая скорострельность против орд'}
-                        </p>
+                        <div className="font-display text-lg font-bold text-[#F3EFE6]">
+                          Штурмовой автомат
+                        </div>
                       </div>
-                      <span
-                        className={`rounded-sm border px-2 py-0.5 font-mono-code text-[11px] font-bold ${
-                          hasRifle
-                            ? 'border-[#10B981]/50 bg-[#0D211B] text-[#6EE7B7]'
-                            : 'border-[#C8963E]/60 bg-[#211A10] text-[#FDE68A]'
-                        }`}
-                      >
-                        {hasRifle ? 'КУПЛЕНО' : `${WEAPON_SPECS.rifle.shopCost} зол.`}
+                      <span className="font-mono-code text-xs font-bold text-[#FDE68A]">
+                        {hasRifle ? 'В арсенале' : `${WEAPON_SPECS.rifle.shopCost} зол.`}
                       </span>
-                    </div>
-
-                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-sm bg-[#10141C] p-2 text-center text-[11px]">
-                      <div>
-                        <div className="text-[#9BA3B4]">Урон</div>
-                        <div className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">{rifleCur.damage}</div>
-                      </div>
-                      <div>
-                        <div className="text-[#9BA3B4]">Обойма</div>
-                        <div className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">{rifleCur.magSize}</div>
-                      </div>
-                      <div>
-                        <div className="text-[#9BA3B4]">Перезаряд</div>
-                        <div className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">{rifleCur.reloadTime}с</div>
-                      </div>
                     </div>
                   </div>
 
-                  {!hasRifle ? (
-                    <button
-                      type="button"
-                      data-testid="shop-buy-rifle"
-                      disabled={hud.gold < WEAPON_SPECS.rifle.shopCost}
-                      onClick={() => onBuy('buy_rifle')}
-                      className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#E05A2B] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C94B20] disabled:cursor-not-allowed disabled:bg-[#232936] disabled:text-[#64748B]"
-                    >
-                      <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {hud.gold < WEAPON_SPECS.rifle.shopCost
-                          ? `Не хватает ${WEAPON_SPECS.rifle.shopCost - hud.gold} зол.`
-                          : `Купить автомат · ${WEAPON_SPECS.rifle.shopCost} зол.`}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="shop-ammo-rifle"
-                      disabled={hud.gold < WEAPON_SPECS.rifle.ammoPackCost}
-                      onClick={() => onBuy('ammo_rifle')}
-                      className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#C8963E]/65 bg-[#221C13] px-3 py-2 text-xs font-bold text-[#FDE68A] transition-colors hover:border-[#F59E0B] hover:bg-[#2B2317] disabled:cursor-not-allowed disabled:border-[#242A36] disabled:bg-[#191E28] disabled:text-[#64748B]"
-                    >
-                      <span>+{WEAPON_SPECS.rifle.ammoPackAmount} патронов</span>
-                      <span className="font-mono-code">· {WEAPON_SPECS.rifle.ammoPackCost} зол.</span>
-                    </button>
-                  )}
+                  <div className="flex flex-1 flex-col justify-between p-4">
+                    <div>
+                      <p className="text-xs text-[#9AA4B6]">
+                        {hasRifle
+                          ? `В обойме ${rifleAmmo.mag} · в запасе ${rifleAmmo.reserve} · шквальный автоматический огонь`
+                          : 'Скорострельное оружие бастиона для сдерживания крупных волн и босса'}
+                      </p>
+
+                      <div className="mt-3 grid grid-cols-3 divide-x divide-[#242B3A] border-y border-[#242B3A] py-2.5 text-center text-xs">
+                        <div>
+                          <div className="text-[11px] text-[#7B869C]">Урон</div>
+                          <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#F3EFE6]">
+                            {rifleCur.damage}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-[#7B869C]">Обойма</div>
+                          <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#F3EFE6]">
+                            {rifleCur.magSize}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-[#7B869C]">Перезаряд</div>
+                          <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#F3EFE6]">
+                            {rifleCur.reloadTime}с
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {!hasRifle ? (
+                      <button
+                        type="button"
+                        data-testid="shop-buy-rifle"
+                        disabled={hud.gold < WEAPON_SPECS.rifle.shopCost}
+                        onClick={() => onBuy('buy_rifle')}
+                        className="mt-4 inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#D95326] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#C2451C] disabled:cursor-not-allowed disabled:bg-[#222836] disabled:text-[#64748B]"
+                      >
+                        <Crosshair className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {hud.gold < WEAPON_SPECS.rifle.shopCost
+                            ? `Не хватает ${WEAPON_SPECS.rifle.shopCost - hud.gold} зол.`
+                            : `Купить автомат · ${WEAPON_SPECS.rifle.shopCost} зол.`}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="shop-ammo-rifle"
+                        disabled={hud.gold < WEAPON_SPECS.rifle.ammoPackCost}
+                        onClick={() => onBuy('ammo_rifle')}
+                        className="mt-4 inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#C8963E]/65 bg-[#201A11] px-4 py-2.5 text-xs font-bold text-[#FDE68A] transition-colors hover:border-[#F59E0B] hover:bg-[#2B2216] disabled:cursor-not-allowed disabled:border-[#242B3A] disabled:bg-[#171C26] disabled:text-[#64748B]"
+                      >
+                        <span>+{WEAPON_SPECS.rifle.ammoPackAmount} патронов</span>
+                        <span className="font-mono-code">· {WEAPON_SPECS.rifle.ammoPackCost} зол.</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </section>
@@ -364,35 +436,40 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
           {/* WEAPON UPGRADES */}
           {showUpgrades && (
             <section>
-              <div className="mb-2.5 flex items-center gap-2 text-[11px] font-bold tracking-wider text-[#9BA3B4]">
-                <Wrench className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
-                <span>МОДЕРНИЗАЦИЯ ОРУЖИЯ (УР. 1–{MAX_WEAPON_LEVEL})</span>
+              <div className="mb-3 flex items-baseline justify-between gap-2">
+                <h3 className="font-display text-sm font-bold tracking-tight text-[#F3EFE6]">
+                  Модернизация оружия
+                </h3>
+                <span className="text-xs text-[#7B869C]">До {MAX_WEAPON_LEVEL} уровня</span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
                 {/* Knife Upgrade */}
-                <div className="flex flex-col justify-between rounded-md border border-[#2B3240] bg-[#161B25] p-3.5">
+                <div className="flex flex-col justify-between rounded-lg border border-[#2A3242] bg-[#141923] p-4">
                   <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-[#F1EDE4]">[1] Нож</span>
-                      <span className="font-mono-code text-xs font-bold tabular-nums text-[#38BDF8]">
+                    <div className="mb-3 flex h-20 items-center justify-center rounded-md bg-[#0E121A]">
+                      <KnifeEmblemSvg />
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-display text-sm font-bold text-[#F3EFE6]">Нож</span>
+                      <span className="font-mono-code text-xs tabular-nums text-[#38BDF8]">
                         Ур. {knifeLv}/{MAX_WEAPON_LEVEL}
                       </span>
                     </div>
                     <div className="mt-2">
-                      <LevelPips level={knifeLv} max={MAX_WEAPON_LEVEL} />
+                      <LevelSegments level={knifeLv} max={MAX_WEAPON_LEVEL} />
                     </div>
-                    <div className="mt-2.5 space-y-1 text-xs text-[#9BA3B4]">
+                    <div className="mt-3 space-y-1.5 text-xs text-[#9AA4B6]">
                       <div className="flex justify-between">
                         <span>Урон</span>
-                        <span className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
+                        <span className="font-mono-code font-bold tabular-nums text-[#F3EFE6]">
                           {knifeCur.damage}
                           {knifeNext && <span className="text-[#34D399]"> → {knifeNext.damage}</span>}
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span>Дальность</span>
-                        <span className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
+                        <span className="font-mono-code font-bold tabular-nums text-[#F3EFE6]">
                           {knifeCur.range}м
                           {knifeNext && <span className="text-[#34D399]"> → {knifeNext.range}м</span>}
                         </span>
@@ -404,7 +481,7 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
                     data-testid="shop-upgrade-knife"
                     disabled={knifeUpgradeCost === null || hud.gold < knifeUpgradeCost}
                     onClick={() => onBuy('upgrade_knife')}
-                    className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#3E495E] bg-[#1F2736] px-3 py-2 text-xs font-bold text-[#F1EDE4] transition-colors hover:border-[#38BDF8] hover:bg-[#283247] disabled:cursor-not-allowed disabled:border-[#242A36] disabled:bg-[#161B24] disabled:text-[#64748B]"
+                    className="mt-4 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#3B475E] bg-[#1C2434] px-3 py-2 text-xs font-bold text-[#F3EFE6] transition-colors hover:border-[#38BDF8] hover:bg-[#242F44] disabled:cursor-not-allowed disabled:border-[#222836] disabled:bg-[#141923] disabled:text-[#64748B]"
                   >
                     <ArrowUpCircle className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
                     <span>
@@ -414,28 +491,36 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
                 </div>
 
                 {/* Pistol Upgrade */}
-                <div className="flex flex-col justify-between rounded-md border border-[#2B3240] bg-[#161B25] p-3.5">
+                <div className="flex flex-col justify-between rounded-lg border border-[#2A3242] bg-[#141923] p-4">
                   <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-[#F1EDE4]">[2] Пистолет</span>
-                      <span className="font-mono-code text-xs font-bold tabular-nums text-[#38BDF8]">
-                        Ур. {pistolLv}/{MAX_WEAPON_LEVEL}
+                    <div className="relative mb-3 h-20 overflow-hidden rounded-md bg-[#0E121A]">
+                      <img
+                        src={shopPistolImg}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className={`h-full w-full object-cover object-center ${hasPistol ? 'opacity-90' : 'opacity-35 grayscale'}`}
+                      />
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-display text-sm font-bold text-[#F3EFE6]">Пистолет</span>
+                      <span className="font-mono-code text-xs tabular-nums text-[#38BDF8]">
+                        Ур. {hasPistol ? pistolLv : 0}/{MAX_WEAPON_LEVEL}
                       </span>
                     </div>
                     <div className="mt-2">
-                      <LevelPips level={hasPistol ? pistolLv : 0} max={MAX_WEAPON_LEVEL} />
+                      <LevelSegments level={hasPistol ? pistolLv : 0} max={MAX_WEAPON_LEVEL} />
                     </div>
-                    <div className="mt-2.5 space-y-1 text-xs text-[#9BA3B4]">
+                    <div className="mt-3 space-y-1.5 text-xs text-[#9AA4B6]">
                       <div className="flex justify-between">
                         <span>Урон</span>
-                        <span className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
+                        <span className="font-mono-code font-bold tabular-nums text-[#F3EFE6]">
                           {pistolCur.damage}
                           {pistolNext && <span className="text-[#34D399]"> → {pistolNext.damage}</span>}
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span>Обойма</span>
-                        <span className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
+                        <span className="font-mono-code font-bold tabular-nums text-[#F3EFE6]">
                           {pistolCur.magSize}
                           {pistolNext && <span className="text-[#34D399]"> → {pistolNext.magSize}</span>}
                         </span>
@@ -447,7 +532,7 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
                     data-testid="shop-upgrade-pistol"
                     disabled={!hasPistol || pistolUpgradeCost === null || hud.gold < pistolUpgradeCost}
                     onClick={() => onBuy('upgrade_pistol')}
-                    className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#3E495E] bg-[#1F2736] px-3 py-2 text-xs font-bold text-[#F1EDE4] transition-colors hover:border-[#38BDF8] hover:bg-[#283247] disabled:cursor-not-allowed disabled:border-[#242A36] disabled:bg-[#161B24] disabled:text-[#64748B]"
+                    className="mt-4 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#3B475E] bg-[#1C2434] px-3 py-2 text-xs font-bold text-[#F3EFE6] transition-colors hover:border-[#38BDF8] hover:bg-[#242F44] disabled:cursor-not-allowed disabled:border-[#222836] disabled:bg-[#141923] disabled:text-[#64748B]"
                   >
                     <ArrowUpCircle className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
                     <span>
@@ -461,28 +546,36 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
                 </div>
 
                 {/* Rifle Upgrade */}
-                <div className="flex flex-col justify-between rounded-md border border-[#2B3240] bg-[#161B25] p-3.5">
+                <div className="flex flex-col justify-between rounded-lg border border-[#2A3242] bg-[#141923] p-4">
                   <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-[#F1EDE4]">[3] Автомат</span>
-                      <span className="font-mono-code text-xs font-bold tabular-nums text-[#38BDF8]">
-                        Ур. {rifleLv}/{MAX_WEAPON_LEVEL}
+                    <div className="relative mb-3 h-20 overflow-hidden rounded-md bg-[#0E121A]">
+                      <img
+                        src={shopRifleImg}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className={`h-full w-full object-cover object-center ${hasRifle ? 'opacity-90' : 'opacity-35 grayscale'}`}
+                      />
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-display text-sm font-bold text-[#F3EFE6]">Автомат</span>
+                      <span className="font-mono-code text-xs tabular-nums text-[#38BDF8]">
+                        Ур. {hasRifle ? rifleLv : 0}/{MAX_WEAPON_LEVEL}
                       </span>
                     </div>
                     <div className="mt-2">
-                      <LevelPips level={hasRifle ? rifleLv : 0} max={MAX_WEAPON_LEVEL} />
+                      <LevelSegments level={hasRifle ? rifleLv : 0} max={MAX_WEAPON_LEVEL} />
                     </div>
-                    <div className="mt-2.5 space-y-1 text-xs text-[#9BA3B4]">
+                    <div className="mt-3 space-y-1.5 text-xs text-[#9AA4B6]">
                       <div className="flex justify-between">
                         <span>Урон</span>
-                        <span className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
+                        <span className="font-mono-code font-bold tabular-nums text-[#F3EFE6]">
                           {rifleCur.damage}
                           {rifleNext && <span className="text-[#34D399]"> → {rifleNext.damage}</span>}
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span>Обойма</span>
-                        <span className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
+                        <span className="font-mono-code font-bold tabular-nums text-[#F3EFE6]">
                           {rifleCur.magSize}
                           {rifleNext && <span className="text-[#34D399]"> → {rifleNext.magSize}</span>}
                         </span>
@@ -494,7 +587,7 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
                     data-testid="shop-upgrade-rifle"
                     disabled={!hasRifle || rifleUpgradeCost === null || hud.gold < rifleUpgradeCost}
                     onClick={() => onBuy('upgrade_rifle')}
-                    className="mt-3 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#3E495E] bg-[#1F2736] px-3 py-2 text-xs font-bold text-[#F1EDE4] transition-colors hover:border-[#38BDF8] hover:bg-[#283247] disabled:cursor-not-allowed disabled:border-[#242A36] disabled:bg-[#161B24] disabled:text-[#64748B]"
+                    className="mt-4 inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[#3B475E] bg-[#1C2434] px-3 py-2 text-xs font-bold text-[#F3EFE6] transition-colors hover:border-[#38BDF8] hover:bg-[#242F44] disabled:cursor-not-allowed disabled:border-[#222836] disabled:bg-[#141923] disabled:text-[#64748B]"
                   >
                     <ArrowUpCircle className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
                     <span>
@@ -513,75 +606,106 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
           {/* TOWER DEFENSE & REPAIRS */}
           {showDefense && (
             <section>
-              <div className="mb-2.5 flex items-center gap-2 text-[11px] font-bold tracking-wider text-[#9BA3B4]">
-                <Shield className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
-                <span>УКРЕПЛЕНИЕ БАШНИ И ПОЛЕВОЙ РЕМОНТ</span>
+              <div className="mb-3 flex items-baseline justify-between gap-2">
+                <h3 className="font-display text-sm font-bold tracking-tight text-[#F3EFE6]">
+                  Оборона башни и полевой ремонт
+                </h3>
+                <span className="text-xs text-[#7B869C]">Броня · Щит · Турель</span>
               </div>
 
-              <div className="mb-3 flex flex-col justify-between gap-4 rounded-md border border-[#244361] bg-[#121D2B] p-4 sm:flex-row sm:items-center">
-                <div className="flex-1">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <Shield className="h-4 w-4 text-[#38BDF8]" aria-hidden="true" />
-                    <span className="font-display text-base font-bold text-[#F1EDE4]">
-                      Защита и авто-турель Башни
-                    </span>
-                    <LevelPips level={hud.towerDefenseLevel} max={MAX_TOWER_DEFENSE_LEVEL} color="#38BDF8" />
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 text-xs sm:max-w-md">
-                    <div className="rounded-sm bg-[#0C141E] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[#9BA3B4]">Макс. HP</div>
-                      <div className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
-                        {curTowerDef.maxHp}
-                        {nextTowerDef && <span className="text-[#34D399]"> → {nextTowerDef.maxHp}</span>}
-                      </div>
-                    </div>
-                    <div className="rounded-sm bg-[#0C141E] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[#9BA3B4]">Броня</div>
-                      <div className="font-mono-code font-bold tabular-nums text-[#F1EDE4]">
-                        {Math.round(curTowerDef.armorReduction * 100)}%
-                        {nextTowerDef && (
-                          <span className="text-[#34D399]"> → {Math.round(nextTowerDef.armorReduction * 100)}%</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="rounded-sm bg-[#0C141E] px-2.5 py-1.5">
-                      <div className="text-[10px] text-[#9BA3B4]">Турель</div>
-                      <div className="font-mono-code font-bold tabular-nums text-[#38BDF8]">
-                        {curTowerDef.turretDamage}
-                        {nextTowerDef && <span className="text-[#34D399]"> → {nextTowerDef.turretDamage}</span>}
-                      </div>
-                    </div>
-                  </div>
+              {/* Hero Tower Showcase Banner (Cropped cleanly to main glowing tower) */}
+              <div className="mb-3.5 grid grid-cols-1 overflow-hidden rounded-lg border border-[#224260] bg-[#111C2A] sm:grid-cols-[220px_1fr]">
+                <div className="relative h-44 overflow-hidden bg-[#0A111A] sm:h-full">
+                  <img
+                    src={shopTowerImg}
+                    alt="Оборонительная башня бастиона"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-[142%] max-w-none -translate-x-[12%] object-cover object-left"
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, rgba(17,28,42,0) 58%, rgba(17,28,42,0.95) 100%)',
+                    }}
+                  />
                 </div>
 
-                <button
-                  type="button"
-                  data-testid="shop-upgrade-tower"
-                  disabled={towerUpgradeCost === null || hud.gold < towerUpgradeCost}
-                  onClick={() => onBuy('upgrade_tower_defense')}
-                  className="inline-flex min-h-[46px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md bg-[#0284C7] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#0369A1] disabled:cursor-not-allowed disabled:bg-[#232936] disabled:text-[#64748B]"
-                >
-                  <ArrowUpCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {towerUpgradeCost === null ? 'Макс. защита' : `Улучшить · ${towerUpgradeCost} зол.`}
-                  </span>
-                </button>
+                <div className="flex flex-col justify-between gap-4 p-4 sm:p-5">
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 font-display text-base font-bold text-[#F3EFE6]">
+                        <Shield className="h-4 w-4 text-[#38BDF8]" aria-hidden="true" />
+                        <span>Защита и авто-турель Башни</span>
+                      </span>
+                      <span className="font-mono-code text-xs font-bold text-[#38BDF8]">
+                        Ур. {hud.towerDefenseLevel}/{MAX_TOWER_DEFENSE_LEVEL}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 max-w-xs">
+                      <LevelSegments
+                        level={hud.towerDefenseLevel}
+                        max={MAX_TOWER_DEFENSE_LEVEL}
+                        color="#38BDF8"
+                      />
+                    </div>
+                    <div className="mt-4 grid grid-cols-3 divide-x divide-[#20364E] border-y border-[#20364E] py-2.5 text-xs">
+                      <div className="pr-3">
+                        <div className="text-[11px] text-[#8DA2BA]">Макс. HP</div>
+                        <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#F3EFE6]">
+                          {curTowerDef.maxHp}
+                          {nextTowerDef && <span className="text-[#34D399]"> → {nextTowerDef.maxHp}</span>}
+                        </div>
+                      </div>
+                      <div className="px-3">
+                        <div className="text-[11px] text-[#8DA2BA]">Броня</div>
+                        <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#F3EFE6]">
+                          {Math.round(curTowerDef.armorReduction * 100)}%
+                          {nextTowerDef && (
+                            <span className="text-[#34D399]"> → {Math.round(nextTowerDef.armorReduction * 100)}%</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="pl-3">
+                        <div className="text-[11px] text-[#8DA2BA]">Урон турели</div>
+                        <div className="font-mono-code mt-0.5 font-bold tabular-nums text-[#38BDF8]">
+                          {curTowerDef.turretDamage}
+                          {nextTowerDef && <span className="text-[#34D399]"> → {nextTowerDef.turretDamage}</span>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="shop-upgrade-tower"
+                    disabled={towerUpgradeCost === null || hud.gold < towerUpgradeCost}
+                    onClick={() => onBuy('upgrade_tower_defense')}
+                    className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#0284C7] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#0369A1] disabled:cursor-not-allowed disabled:bg-[#1E2A38] disabled:text-[#64748B] sm:w-auto sm:self-start"
+                  >
+                    <ArrowUpCircle className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {towerUpgradeCost === null ? 'Макс. защита' : `Улучшить защиту · ${towerUpgradeCost} зол.`}
+                    </span>
+                  </button>
+                </div>
               </div>
 
+              {/* Field Supply Actions */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <button
                   type="button"
                   data-testid="shop-heal-player"
                   disabled={hud.playerHp >= hud.playerMaxHp || hud.gold < SHOP_HEAL_COST}
                   onClick={() => onBuy('heal_player')}
-                  className="flex min-h-[50px] cursor-pointer items-center justify-between gap-3 rounded-md border border-[#2B3240] bg-[#161B25] px-4 py-2.5 text-left transition-colors hover:border-[#10B981] disabled:cursor-not-allowed disabled:opacity-55"
+                  className="flex min-h-[54px] cursor-pointer items-center justify-between gap-3 rounded-lg border border-[#2A3242] bg-[#141923] px-4 py-3 text-left transition-colors hover:border-[#10B981] hover:bg-[#162220] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <span className="flex items-center gap-2 text-xs font-bold text-[#F1EDE4]">
+                  <span className="flex items-center gap-2.5 text-xs font-bold text-[#F3EFE6]">
                     <HeartPlus className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
                     <span>Аптечка Стража (+{SHOP_HEAL_AMOUNT} HP)</span>
                   </span>
                   <span className="font-mono-code text-xs font-bold tabular-nums text-[#F59E0B]">
-                    {hud.playerHp >= hud.playerMaxHp ? 'Полн.' : `${SHOP_HEAL_COST} зол.`}
+                    {hud.playerHp >= hud.playerMaxHp ? 'Полное' : `${SHOP_HEAL_COST} зол.`}
                   </span>
                 </button>
 
@@ -590,14 +714,14 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
                   data-testid="shop-repair-tower"
                   disabled={hud.towerHp >= hud.towerMaxHp || hud.gold < SHOP_TOWER_COST}
                   onClick={() => onBuy('repair_tower')}
-                  className="flex min-h-[50px] cursor-pointer items-center justify-between gap-3 rounded-md border border-[#2B3240] bg-[#161B25] px-4 py-2.5 text-left transition-colors hover:border-[#38BDF8] disabled:cursor-not-allowed disabled:opacity-55"
+                  className="flex min-h-[54px] cursor-pointer items-center justify-between gap-3 rounded-lg border border-[#2A3242] bg-[#141923] px-4 py-3 text-left transition-colors hover:border-[#38BDF8] hover:bg-[#15202E] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <span className="flex items-center gap-2 text-xs font-bold text-[#F1EDE4]">
+                  <span className="flex items-center gap-2.5 text-xs font-bold text-[#F3EFE6]">
                     <ShieldPlus className="h-4 w-4 text-[#38BDF8]" aria-hidden="true" />
                     <span>Ремонт Башни (+{SHOP_TOWER_AMOUNT} HP)</span>
                   </span>
                   <span className="font-mono-code text-xs font-bold tabular-nums text-[#F59E0B]">
-                    {hud.towerHp >= hud.towerMaxHp ? 'Полн.' : `${SHOP_TOWER_COST} зол.`}
+                    {hud.towerHp >= hud.towerMaxHp ? 'Полная' : `${SHOP_TOWER_COST} зол.`}
                   </span>
                 </button>
               </div>
@@ -605,14 +729,14 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
           )}
         </div>
 
-        {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#252B37] bg-[#141922] px-4 py-3 sm:px-6">
+        {/* Bottom Action Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#222836] bg-[#121721] px-5 py-3.5 sm:px-6">
           {isPrep ? (
             <button
               type="button"
               data-testid="shop-start-wave-early"
               onClick={onStartNextWave}
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-md border border-[#F59E0B]/80 bg-[#2A200E] px-4 py-2 text-xs font-bold text-[#FDE68A] transition-colors hover:bg-[#3A2B11] sm:text-sm"
+              className="inline-flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-md border border-[#C8963E]/80 bg-[#251C0E] px-4 py-2 text-xs font-bold text-[#FDE68A] transition-colors hover:bg-[#332612] sm:text-sm"
             >
               <Zap className="h-4 w-4 text-[#F59E0B]" aria-hidden="true" />
               <span>
@@ -621,15 +745,15 @@ export function ShopModal({ open, hud, onBuy, onStartNextWave, onClose }: ShopMo
               </span>
             </button>
           ) : (
-            <span className="hidden text-xs text-[#9BA3B4] sm:inline">
-              Оружие покупается только в магазине · между волнами даётся 3 минуты
+            <span className="hidden text-xs text-[#7B869C] sm:inline">
+              Перерыв между волнами длится 3 минуты · нажмите B в любой момент
             </span>
           )}
 
           <button
             type="button"
             onClick={onClose}
-            className="ml-auto inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-md bg-[#E05A2B] px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-[#C94B20] whitespace-nowrap"
+            className="ml-auto inline-flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-md bg-[#D95326] px-6 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#C2451C] whitespace-nowrap"
           >
             <Play className="h-4 w-4 fill-current" aria-hidden="true" />
             <span>Вернуться в бой</span>
